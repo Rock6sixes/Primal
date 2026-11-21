@@ -111,17 +111,34 @@ Second fix in `Gimmicks/PrecycleCreatureDens.cs`, patching the two latch points 
 number they read: `PrecycleDensWantToStayHook` (Postfix on
 `AbstractCreature.WantToStayInDenUntilEndOfCycle`) flips "stay in" to "come out" while a Primal
 precycle runs, keeping vanilla's own exceptions (dead, health < 0.6) and leaving `preCycle`-tagged
-spawns to vanilla; `PrecycleDensLatchHook` (Prefix on `InDenUpdate`) resets an already-pinned -1 to
-`Random.Range(40, 400)` so the cycle running right now recovers instead of only later ones. This
-matches what vanilla itself wants during a precycle -- its own precycle branch in that method
-(`PrecycleModule && maxPreTimer > 0`) deliberately ignores the abstract AI's "stay in den" opinion
-and returns injury-only; the `TimeUntilRain < 60 s` line earlier in the method is simply reached
-first at 0% cycle length. Accepted edge case: `GhostCreatureSedater` (`:61`) uses the same -1 to
-park creatures in an Echo room's dens, so they can come out early there during a precycle.
-`PrecycleDens.Verbose` leaves diagnostics on -- the gate line (cycle state + how many times the
-getter Postfix actually ran, which separates "patch never fires" from "latch already thrown") and a
-once-a-second dump of the player's room's dens. **Both fixes still unconfirmed in-game**; turn
-`Verbose` off once confirmed.
+spawns to vanilla. This matches what vanilla itself wants during a precycle -- its own precycle
+branch in that method (`PrecycleModule && maxPreTimer > 0`) deliberately ignores the abstract AI's
+"stay in den" opinion and returns injury-only; the `TimeUntilRain < 60 s` line earlier in the method
+is simply reached first at 0% cycle length. Prevention is enough on its own: the log shows the gate
+going active at `preTimer=2399` of 2400, i.e. the precycle's first tick, before any creature's first
+`InDenUpdate`.
+
+**The UW_D06 grapple worms were never Primal's doing: KeepThatAwayFromMe bans them.** Worth
+remembering before chasing the next "creature missing" report on this machine. That installed mod
+("bans selected types of things from the game without damaging the save file", config
+`ModConfigs/keepthatawayfromme.txt`) has **59 creature types banned here, `BanCritTubeWorm = true`
+among them**, and it enforces bans through its own `AbstractCreature.InDenUpdate` hook,
+`PhobiaScript.StayInDenUpdate`, which re-pins `remainInDenCounter = -1` every tick. A first version
+of this fix also carried a `PrecycleDensLatchHook` that released already-pinned latches; the test
+log showed it was fighting only that mod -- all 20 distinct types it released are on the ban list,
+and Scavenger, the one type it never touched, is the one type not banned -- while overriding the
+user's own bans and crashing in `AbstractCreature.IsExitingDen` (NullReferenceException in
+`exceptionLog.txt`, through `MoveEntityOutOfDen` inside that mod's hook) by shoving a creature out
+of a den another mod meant to hold shut. It was removed; don't reintroduce that shape of fix
+without first establishing the latch is vanilla's.
+
+Confirmed from the 2026-11-21 log: the getter Postfix does fire (`getter calls=15285/raised=15285`,
+so no Mono-inlining problem) and creatures are released world-wide during the precycle. Still
+unconfirmed visually, because almost every creature type is banned on this machine -- test with
+Scavengers or Flies (the two unbanned types), or with KeepThatAwayFromMe off.
+`PrecycleDens.Verbose` leaves diagnostics on: the gate line (cycle state + getter-Postfix call
+count, which separates "patch never fires" from "latch already thrown") and a once-a-second dump of
+the player's room's dens. Turn it off once confirmed.
 
 ## Starving sleep then death (2026-11-20)
 

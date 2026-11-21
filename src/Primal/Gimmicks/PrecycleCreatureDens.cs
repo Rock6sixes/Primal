@@ -35,20 +35,27 @@ namespace Primal.Gimmicks
     ///   OUTSIDE during a precycle; with Rain Timer at 0% the earlier `TimeUntilRain` line just
     ///   never let it get there.
     ///
-    /// So this file patches the two latch points directly instead of the number they read:
+    /// So `PrecycleDensWantToStayHook` patches the latch's own CONDITION instead of the number that
+    /// condition reads: a "yes, stay in" becomes "no" while a Primal precycle is running, keeping
+    /// vanilla's own two exceptions (dead, or hurt below the 0.6 health line it uses itself) and
+    /// leaving `preCycle`-tagged spawns alone, since those are vanilla's own precycle creatures and
+    /// they already behave. Prevention is enough on its own: the gate goes active on the precycle's
+    /// very first tick (confirmed in the 2026-11-21 log -- `preTimer=2399` out of 2400), before any
+    /// creature's first `InDenUpdate`, so vanilla never reaches the point of throwing the latch.
     ///
-    /// 1. `PrecycleDensWantToStayHook` turns a "yes, stay in" into "no" while a Primal precycle is
-    ///    running -- keeping vanilla's own two exceptions (dead, or hurt below the 0.6 health line
-    ///    it uses itself) and leaving `preCycle`-tagged spawns alone, since those are vanilla's own
-    ///    precycle creatures and they already behave.
-    /// 2. `PrecycleDensLatchHook` releases a latch that was already thrown, so creatures come out
-    ///    in the cycle running right now rather than only in cycles started after this build.
-    ///
-    /// Known, accepted edge case: `GhostCreatureSedater` (`:61`) parks creatures in the dens of an
-    /// Echo's own room by setting the same -1, and restores them to 0 itself (`:129`). Releasing
-    /// that latch during a precycle lets those creatures out early in that one room. It only
-    /// happens on the Primal slot, for a character with Rain Timer, inside a precycle, in an Echo
-    /// room -- not worth a second mechanism to special-case.
+    /// **A second hook here, `PrecycleDensLatchHook`, released already-thrown latches and was
+    /// REMOVED after that same test run** -- it turned out to be fighting another installed mod,
+    /// not vanilla. KeepThatAwayFromMe ("bans selected types of things from the game without
+    /// damaging the save file") enforces its bans through its own `InDenUpdate` hook,
+    /// `PhobiaScript.StayInDenUpdate`, which re-pins `remainInDenCounter = -1` every tick; this
+    /// machine's config has 59 creature types banned, TubeWorm (the grapple worms whose absence
+    /// started this) included. Every creature that hook ever released was on that ban list -- 20
+    /// distinct types, all `BanCrit&lt;type&gt; = true` -- and the single type it never had to
+    /// touch, Scavenger, is the single type not banned. So it was overriding the user's own ban
+    /// list, and by shoving a creature out of a den another mod meant to hold shut it crashed in
+    /// `AbstractCreature.IsExitingDen` (NullReferenceException in `exceptionLog.txt`, via
+    /// `MoveEntityOutOfDen` inside that mod's hook). Don't reintroduce it without first
+    /// establishing that the latch being released is vanilla's and not another mod's.
     ///
     /// `Verbose` leaves diagnostics in: the gate line prints the whole cycle state plus how many
     /// times the getter Postfix has actually run (so "the getter patch never fires" and "the getter
@@ -137,8 +144,8 @@ namespace Primal.Gimmicks
         }
     }
 
-    /// <summary>Latch point 1: stop vanilla deciding a creature stays in its den for the rest of
-    /// the cycle while a Primal precycle is running. See PrecycleDens.</summary>
+    /// <summary>Stops vanilla deciding a creature stays in its den for the rest of the cycle
+    /// while a Primal precycle is running. See PrecycleDens.</summary>
     [HarmonyPatch(typeof(AbstractCreature), nameof(AbstractCreature.WantToStayInDenUntilEndOfCycle))]
     internal static class PrecycleDensWantToStayHook
     {
@@ -160,33 +167,6 @@ namespace Primal.Gimmicks
                 {
                     RainCycle cycle = __instance.world.rainCycle;
                     Plugin.Log?.LogInfo($"[PrecycleDens] {type} wanted to stay in its den -> released (preTimer={cycle.preTimer}, TimeUntilRain={cycle.TimeUntilRain}, counter={__instance.remainInDenCounter}, room={__instance.Room?.name})");
-                }
-            }
-        }
-    }
-
-    /// <summary>Latch point 2: release a `remainInDenCounter = -1` that was already thrown, so the
-    /// running cycle recovers instead of only later ones. See PrecycleDens.</summary>
-    [HarmonyPatch(typeof(AbstractCreature), nameof(AbstractCreature.InDenUpdate))]
-    internal static class PrecycleDensLatchHook
-    {
-        private static void Prefix(AbstractCreature __instance)
-        {
-            if (__instance.remainInDenCounter > -1)
-            {
-                return;
-            }
-            if (!PrecycleDens.ActiveFor(__instance.world?.rainCycle) || PrecycleDens.StaysPutAnyway(__instance))
-            {
-                return;
-            }
-            __instance.remainInDenCounter = UnityEngine.Random.Range(40, 400);
-            if (PrecycleDens.Verbose)
-            {
-                string type = __instance.creatureTemplate?.type.ToString() ?? "?";
-                if (PrecycleDens.Throttle("latch:" + type, 200))
-                {
-                    Plugin.Log?.LogInfo($"[PrecycleDens] {type} was latched in its den for the cycle -> counter reset to {__instance.remainInDenCounter} (room={__instance.Room?.name}, preTimer={__instance.world.rainCycle.preTimer})");
                 }
             }
         }
