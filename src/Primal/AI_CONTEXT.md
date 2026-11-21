@@ -54,6 +54,10 @@ Built but **not yet tested in-game**:
   deployed but **the corrected framing has not itself been seen on screen yet**. Still unseen at
   any point: the two ending scenes (`End_Spear`, `AltEnd_Spearmaster`).
 - Rivulet shelter counter HUD (2026-11-17), see "Rivulet shelter counter" below.
+- Precycle vs Remix "Disable shelter failures"/"Faster shelter opening" fix (2026-11-19), see
+  "Precycle lost after death/sleep" below.
+- Starving-sleep rollback for shelter markers (2026-11-20), see "Starving sleep then death" below.
+- Creatures hiding in dens during Rivulet's precycle (2026-11-21), see "Precycle creatures vanish" below.
 - Decided 2026-11-10 (user): Saint's No Hold skips the first cycle by default
   (`NoHoldSettings.DefaultInertUntilCycleFor` -> 1 for Saint, 0 for everyone else); Chains escape
   timer off by default (`DefaultEscapeTimerSeconds = 0`, was 90). Saved Remix values still win.
@@ -71,6 +75,72 @@ character names.
 
 Housekeeping: the claude.ai project's copy of this file (`claude/AI_CONTEXT.md`) is an old
 snapshot; this repo copy is authoritative.
+
+## Precycle creatures vanish (2026-11-21)
+
+Reported: as Rivulet, all creatures disappear except the precycle ones. Cause: `RainCycle.TimeUntilRain`
+= `cycleLength - timer`; the timer is frozen at 0 during the precycle, so with Rain Timer 0%
+(cycleLength 40) the game reports rain 1 s away for the whole precycle. Creature AI reads it everywhere
+(`AbstractCreature.WantToStayInDenUntilEndOfCycle` < 60 s in story -> home to den for the rest of the
+cycle; scavenger/deer/miros/drill crab/loach abstract AIs < 800 ticks; overseers and cicadas < 4800;
+spiders, leeches, insects), so every daytime creature went into its den. Precycle-only creatures follow
+their own preCycle rules.
+
+Fix: `RainTimerPrecycleCreatureHook` (end of `RainTimerGimmick.cs`), Postfix on the `TimeUntilRain`
+getter: while `preTimer > 0` on the Primal slot for a character with Rain Timer assigned, report at
+least `preTimer + 4840`, above every AI threshold, so creatures behave as in a vanilla precycle (a whole
+cycle still ahead). After the precycle the real ~1 s applies and death rain catches anything still out.
+Unaffected: death rain (triggers on `timer >= cycleLength`), story rain visuals/lighting
+(`RainApproaching` uses `preTimer` during a precycle). Hot getter: `preTimer > 0` checked first, gimmick
+check cached per RainCycle. Builds clean; **not yet tested in-game**.
+
+## Starving sleep then death (2026-11-20)
+
+Reported: starving in a shelter breaks it (fine), but dying afterwards sends you back to the
+previous shelter while the starved-in one stays marked as slept in / broken. Vanilla: a
+malnourished `Win` saves only death-persistent data to disk ("STARVED - NOT SAVING STATE TO DISK",
+`PlayerProgression.SaveWorldStateAndProgression`) and continues from the in-memory
+`starvedSaveState`; dying or quitting before the next real sleep reloads the last real save. Our
+markers live in death-persistent data, so they survived that rollback.
+
+Fix (`PermanentShelterFailureGimmick.cs` -> `ShelterSleepRecords`):
+- `SurvivorWinHook` now exposes Win's `malnourished` as `SurvivorEvents.HibernationIsMalnourished`
+  while OnSuccessfulHibernation is raised.
+- A sleep marker written on a starving sleep also gets a pending entry
+  (`PrimalShelterSleptPending<dpB>char<dpB><marker>`). SleepEveryShelterRequirement does the same
+  for a region-complete marker and the requirement-completed marker earned on a starving sleep
+  (`RequirementCompletion.CompletionMarker`, new).
+- Next real sleep: pending entries dropped, markers kept (`ConfirmPending`).
+- Any gameplay World loading from a save state with `malnourished == false` while pending entries
+  exist means the game rolled back past the starving sleep: `RevertPendingIfRolledBack` (called from
+  `PermanentShelterFailureGimmick.Apply`, before the forcing loop, for every Primal story World)
+  removes the markers and their pending entries. Logs `game rolled back past a starving sleep --
+  undid ...`.
+- New `PrimalSaveMarkers.Remove` / `GetWithPrefix` (markers were write-once until now).
+- Builds clean; **not yet tested in-game**. Test: starve in shelter B, die -> back in A, B usable and
+  counter one lower; starve in B, then sleep fed in C -> B stays used.
+- Not covered: other trackers' progress made during a rolled-back starving cycle (same
+  death-persistent storage) -- pre-existing, separate issue.
+
+## Precycle lost after death/sleep (2026-11-19)
+
+Reported from another player's PC: as Rivulet, after dying or sleeping the precycle didn't happen;
+exiting and reloading brought it back. Cause, from vanilla source:
+`SleepAndDeathScreen`/`KarmaLadderScreen.CommunicateWithUpcomingProcess` set the next cycle's
+`rainCycle.timer = 340` (skip the shelter-opening wait) when `(death || validation ||
+MMF.cfgFasterShelterOpen || malnourished)` and `(!PrecycleModule || MSC cfgDisablePrecycles ||
+preTimer == 0)`. With Remix "Disable shelter failures" (cfgDisablePrecycles) on, vanilla assumes no
+precycle, but PrecycleTimerGimmick forces one. With Rain Timer 0% (cycleLength 40), timer 340 is
+already past rain time, and `RainCycle.Update` starts death rain on `timer >= cycleLength` without
+waiting for the precycle. Main-menu loads skip those screens, hence "reload fixes it".
+
+Fix: `PrecycleScreenTimerFix` + `PrecycleSleepScreenTimerHook` / `PrecycleKarmaScreenTimerHook`
+(in `PrecycleTimerGimmick.cs`): Prefix records the new cycle's timer, Postfix restores it when the
+Precycle Timer is on for that character and `preTimer > 0`. Logs `[PrecycleTimer] ... screen
+jumped the cycle timer ... restored`. The RainCycle Postfix already ignored cfgDisablePrecycles.
+Only other vanilla reader of these options (SleepAndDeathScreen line ~772) just speeds up the
+screen itself. Builds clean; **not yet tested in-game** -- test with "Disable shelter failures"
+and "Faster shelter opening" both on: die, then sleep, and confirm a precycle each time.
 
 ## Void Sea ending sequence (investigation only, 2026-11-14)
 
