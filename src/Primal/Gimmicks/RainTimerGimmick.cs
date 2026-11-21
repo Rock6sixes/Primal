@@ -396,6 +396,14 @@ namespace Primal.Gimmicks
         private static RainCycle _cachedCycle;
         private static bool _cachedActive;
 
+        /// <summary>Diagnostics for the 2026-11-21 follow-up (see PrecycleDens): how many times
+        /// this Postfix has run with a precycle in progress, and how many of those actually raised
+        /// the reported value. `Calls` staying 0 while a precycle is clearly running would mean
+        /// this patch never reaches the call sites that matter.</summary>
+        internal static int Calls;
+
+        internal static int Raised;
+
         private static void Postfix(RainCycle __instance, ref int __result)
         {
             if (__instance.preTimer <= 0)
@@ -411,10 +419,12 @@ namespace Primal.Gimmicks
             {
                 return;
             }
+            Calls++;
             int floor = __instance.preTimer + PrecycleCreatureBuffer;
             if (__result < floor)
             {
                 __result = floor;
+                Raised++;
             }
         }
 

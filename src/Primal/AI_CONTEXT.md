@@ -94,6 +94,35 @@ Unaffected: death rain (triggers on `timer >= cycleLength`), story rain visuals/
 (`RainApproaching` uses `preTimer` during a precycle). Hot getter: `preTimer > 0` checked first, gimmick
 check cached per RainCycle. Builds clean; **not yet tested in-game**.
 
+**Follow-up the same day, after live play: the getter was not enough.** Tested as Rivulet; UW_D06's
+two grapple worms (`(X-Red,Artificer,Spear,Inv)UW_D06 : 3-Tube-2` in
+`mergedmods/world/uw/world_uw.txt` -- den 3, two TubeWorms) still never appeared. Reason: staying in
+a den is a ONE-WAY LATCH, and the latch is in the getter's callers, not the getter.
+`AbstractCreature.InDenUpdate` (`AbstractCreature.cs:346-356`) opens with
+`if (!(remainInDenCounter > -1 && ...)) return;` and then
+`if (WantToStayInDenUntilEndOfCycle()) { remainInDenCounter = -1; }` -- so the first tick that
+answers "yes" pins the counter at -1 and every later tick returns at line one, whatever
+`TimeUntilRain` says by then. Den spawns start at `Random.Range(100, 1000)` ticks
+(`AbstractCreature.cs:300`), so that first answer lands within seconds of a world load, and nothing
+reverses it until the next sleep. Worth noting for future patches of this shape: raising a number
+that gates a latch only helps if the patch is already live the first time the latch is evaluated.
+
+Second fix in `Gimmicks/PrecycleCreatureDens.cs`, patching the two latch points instead of the
+number they read: `PrecycleDensWantToStayHook` (Postfix on
+`AbstractCreature.WantToStayInDenUntilEndOfCycle`) flips "stay in" to "come out" while a Primal
+precycle runs, keeping vanilla's own exceptions (dead, health < 0.6) and leaving `preCycle`-tagged
+spawns to vanilla; `PrecycleDensLatchHook` (Prefix on `InDenUpdate`) resets an already-pinned -1 to
+`Random.Range(40, 400)` so the cycle running right now recovers instead of only later ones. This
+matches what vanilla itself wants during a precycle -- its own precycle branch in that method
+(`PrecycleModule && maxPreTimer > 0`) deliberately ignores the abstract AI's "stay in den" opinion
+and returns injury-only; the `TimeUntilRain < 60 s` line earlier in the method is simply reached
+first at 0% cycle length. Accepted edge case: `GhostCreatureSedater` (`:61`) uses the same -1 to
+park creatures in an Echo room's dens, so they can come out early there during a precycle.
+`PrecycleDens.Verbose` leaves diagnostics on -- the gate line (cycle state + how many times the
+getter Postfix actually ran, which separates "patch never fires" from "latch already thrown") and a
+once-a-second dump of the player's room's dens. **Both fixes still unconfirmed in-game**; turn
+`Verbose` off once confirmed.
+
 ## Starving sleep then death (2026-11-20)
 
 Reported: starving in a shelter breaks it (fine), but dying afterwards sends you back to the
