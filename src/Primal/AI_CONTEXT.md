@@ -1732,6 +1732,28 @@ and hash-verified after the game was closed.
   Survivor (or any character) — each exists and is individually assignable via Remix, but there's
   no "give Survivor all 50" default yet; not yet requested.
 
+## Unmerged work lives on worktree branches -- survey them before assuming main is current
+
+Burned on 2026-11-30. This repo keeps real, finished work on long-lived branches under
+`.claude/worktrees/`, not on main. A session merged `worktree-primal-spearmaster-scene` (the one it
+happened to be looking at), shipped, and the user reported missing features -- the Rivulet shelter
+counter among them. Four branches were unmerged at that point, and one of them,
+`worktree-rain-timer-hud`, was an **integration branch**: 29 commits that had already merged the
+other three into itself. Merging that single branch brought everything in.
+
+**Before starting work, and before any merge:**
+
+    git fetch origin --prune
+    git branch -a
+    for b in $(git branch --format='%(refname:short)' | grep -v '^main$'); do         echo "$b: $(git log --oneline main..$b | wc -l) not in main"; done
+
+Anything with a non-zero count is unshipped work. Check whether one of them already merges the
+others before merging them one at a time. Note also that `origin/main` can be *behind* local main
+(it was by 8 commits here), so "pull" is not the operation -- the branches are local.
+
+The same trap in asset form: an art fix applied by hand to the game install is invisible to the
+repo, and a repo asset can be stale while the deployed one is correct. Check both.
+
 ## Build & deploy workflow
 
 ```
