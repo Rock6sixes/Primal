@@ -36,6 +36,76 @@ and fade/hide the chain instead of repositioning it while true. Distinct from bo
 or the escape timer releasing a room early) — this one is purely cosmetic and only affects already-
 chained creatures.
 
+## Remix config screen: live layout audit (2026-11-19)
+
+First pass where the config screen was actually driven in-game and screenshotted view by view
+(every character's split view, every reachable gimmick/requirement settings sub-view, both
+add-pickers and both their category tabs, the mode splash, and Primal read-only mode). **No
+exceptions in `BepInEx/LogOutput.log` and no `exceptionLog.txt` the whole time** -- everything
+below is pure layout, not a runtime fault. Nothing here is fixed yet.
+
+**1. `OpListBox` grows UPWARD from its anchor, so both uses of it overlap what's above them.**
+Confirmed against the decompiled control (`reference/GameSource/Menu.Remix.MixedUI/OpListBox.cs`):
+`sizeY => 20f * lineCount + 34f`, and like every MixedUI element its `pos` is the BOTTOM-left, so
+the box occupies `[pos.y, pos.y + sizeY]`. Both call sites were written as if it hung downward:
+- `ChainsGimmick.cs:1512` anchors the 4-line quick-preset list at `presetY` (its own label's
+  line). 4 lines = 114 units tall, so it covers the "Catch creatures that wander in" and
+  "Faux-hunted burden" checkboxes above it, sits ~190px above its own "Quick preset:" label, and
+  leaves a ~115-unit void between that label and "Never lock a room over these". The file's own
+  comment already flagged this as "roughly ~96px tall; exact pixel fit is unverified in-game" --
+  it's 114, upward. Anchoring at `presetY - 94f` puts its top level with the label and clears the
+  checkbox at `topY - 80f` by 12 units.
+- `Requirements.cs:4058` (Ending) anchors its 3-line list at `topY - 40f` = 94 units tall, so it
+  paints straight over its own "Ending type that satisfies this requirement:" label and is then
+  clipped by the viewport top. `topY - 104f` clears it.
+
+**2. Three empty-state labels are drawn at the viewport's top edge, i.e. inside the header.**
+`PrimalOptions.cs:1370` ("This gimmick has no additional settings.", at `ModalListViewportTop`)
+collides with the "< Back" button and the title on every settings-less gimmick (Misery, Kill List,
+No Passages, Threat Slowdown, Permanent Shelter Failure). `:1556` and `:1680` ("No
+gimmicks/requirements in this category are available to add.", at `PickerListViewportTop`) collide
+with the General/Specialized category tabs. An `OpLabel`'s y is its bottom, so each needs roughly
+`- 24f`. (`:1284`/`:1333`, the two column empty-states, are placed correctly.)
+
+**3. A label at x=416 in the settings modal runs under the scroll box's slide bar.**
+`OpScrollBox` draws its bar at `size.x - 20f`, and `ModalListViewportWidth` is 524, so content must
+end by 504. `PrecycleTimerGimmick.cs:397` "Force max precycle timer" starts at 416 and needs ~155
+units -- the bar paints over it and the viewport clips it mid-word, so it reads "Force max
+precycle". The same x=416 slot is used by `RainTimerGimmick.cs:302` and
+`BlizzardTimerGimmick.cs:206` ("Disable timer", ~85 units) which fit with only ~14 units to spare.
+
+**4. Picker buttons don't fit their own longest labels.** `PickerColumnWidth` works out to 114
+units ((524 - 8 - 30 - 30) / 4). "Permanent Shelter Failure" (~145 units) spills past both edges of
+its button and overlaps the neighbouring "Precycle Timer"; in the requirement picker "Sleep In
+Every Shelter" and "Community Challenges" do the same, the latter running under the slide bar.
+Nothing truncates or shrinks the text.
+
+**5. Fixed-height viewports + unconditional slide bars = most of the screen is empty furniture.**
+Both split columns and every modal create their `OpScrollBox` with `hasSlideBar: true` and a
+viewport of the whole detail area (408 units tall), with `Mathf.Max` clamping content *up* to it
+(`PrimalOptions.cs:1226`, `:1381`). So a full-height bar is always drawn with a full-height thumb
+even when there is nothing to scroll, and the content stops wherever it stops: Master Spear's one
+row fills 7% of its modal, Monk's split view 1 row of 11 per column. Making `hasSlideBar`
+conditional on content actually exceeding the viewport, and/or shrinking the viewport to the
+content, is the fix for the single most visible complaint.
+
+**6. Smaller inconsistencies, same sweep.** Each settings builder picks its own x for the value
+control, so the updown column jumps between views (Master Spear 485, Rain Timer 597, No Hold 710 in
+screen px); a builder whose first row is a checkbox starts it at `topY - 44f` while a label-first
+builder starts at `topY`, so Slugpup's single row sits ~44 units lower under the header than No
+Hold's; Chains' ban grid puts column B at x=310 of a 524-wide viewport, leaving the right third
+empty; the modal title is one line with no wrapping and "Permanent Shelter Failure settings --
+Rivulet" already reaches x=1092 of 1130, so a longer character name would overflow; a gimmick row
+with no settings opens a dead-end modal while a requirement row with no settings isn't clickable at
+all (`PrimalOptions.cs:1426` documents the asymmetry as deliberate); and gimmick buttons tinted by
+`HomeCharacter` are hard to read on black when that colour is dark (Inv's No Hold/No Yeeks/No
+Squidcadas/No Mauling rows, and the Spearmaster/Inv grid buttons themselves).
+
+**Verified NOT a problem any more:** the hover bump-highlight on column rows stays inside the
+column (`ColumnSidePadding = 8f` is doing its job -- see that constant's own comment for the
+history), and the Community Challenges picker tab, the one view with enough content to fill its
+grid, looks right.
+
 ## Open items (as of 2026-11-10)
 
 Built but **not yet tested in-game**:
