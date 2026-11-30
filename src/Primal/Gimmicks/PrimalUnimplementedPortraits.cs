@@ -6,10 +6,14 @@ using UnityEngine;
 namespace Primal.Gimmicks
 {
     /// <summary>
-    /// Companion to PrimalCharacterNames.cs: on this mod's reserved alt slot, the six characters
-    /// labeled "Primal version not implemented" (Survivor, Monk, Hunter, Rivulet, Saint, Watcher --
-    /// see PrimalCharacterNameHook) also get their character-select portrait blacked out, so the
+    /// Companion to PrimalCharacterNames.cs: on this mod's reserved alt slot, the characters
+    /// labeled "Primal version not implemented" (Survivor, Monk, Hunter, Saint, Watcher -- see
+    /// PrimalCharacterNameHook) also get their character-select portrait blacked out, so the
     /// "not implemented" status reads visually, not just in the description text.
+    ///
+    /// This list shrinks as characters get real art: Rivulet left it on 2026-11-30 when
+    /// PrimalRivuletScene shipped. A character with custom art must NOT be listed here -- the
+    /// blackout is a per-frame GrafUpdate Postfix and would paint over the new art every frame.
     ///
     /// **How the portrait is actually loaded.** Per reference/GameSource/Menu/SlugcatSelectMenu.cs,
     /// the select screen builds a live `InteractiveMenuScene` (a `MenuScene` subclass) for the
@@ -103,10 +107,12 @@ namespace Primal.Gimmicks
                 return true;
             }
 
+            // Rivulet is deliberately absent: it has real Primal art as of 2026-11-30
+            // (PrimalRivuletScene), so blacking its portrait out would hide that art. Removed
+            // here rather than in PrimalRivuletScene, because this patch runs on every frame of
+            // GrafUpdate and would otherwise win regardless of what the reskin loads.
             if (ModManager.MSC
-                && (sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Rivulet
-                    || sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Rivulet_Cell
-                    || sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Saint
+                && (sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Saint
                     || sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Saint_Max))
             {
                 return true;

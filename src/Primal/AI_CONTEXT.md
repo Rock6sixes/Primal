@@ -121,6 +121,16 @@ Built but **not yet tested in-game**:
   "Precycle lost after death/sleep" below.
 - Starving-sleep rollback for shelter markers (2026-11-20), see "Starving sleep then death" below.
 - Creatures hiding in dens during Rivulet's precycle (2026-11-21), see "Precycle creatures vanish" below.
+- Primal Rivulet portrait art (2026-11-30): builds, deploys and loads with no errors, but the
+  art has **not been seen on screen** -- see "Primal Rivulet portrait scene" below. Also
+  removed Rivulet from the "not implemented" portrait blackout and gave it a real (placeholder-
+  worded) description, both of which the art needed in order to show at all.
+- Portrait framing fix (2026-11-30, two rounds): the user reported the Rivulet and Spearmaster
+  portraits overlapping the name/description text, then after round one that Rivulet was still too
+  big and Artificer had not moved, then after round two that Spearmaster and Artificer wanted 10%
+  more size. Final: Rivulet h 410, Spearmaster and Artificer h 451, all centred on (683, 359),
+  deployed. Rounds one and two were seen in game by the user; **round three has not been**.
+  See "Portrait framing fix" below.
 - Primal Spearmaster portrait art (2026-11-14): confirmed loading AND seen on screen; the user
   reported the first build was mis-framed (ran off the top, collided with the title text) and the
   framing was reworked against the Artificer reference — see Gotcha #10. The reframed art is
@@ -141,6 +151,124 @@ character names.
 
 Housekeeping: the claude.ai project's copy of this file (`claude/AI_CONTEXT.md`) is an old
 snapshot; this repo copy is authoritative.
+
+## Portrait framing fix: both Primal portraits overlapped the text (2026-11-30)
+
+User report: "both the spearmaster and rivulet arts overlap with the text ui, which standard arts
+dont. spearmaster is done correctly, follow that example" -- i.e. follow VANILLA Spearmaster.
+
+**Root cause: the reference was a defective in-repo asset.** Spearmaster's and then Rivulet's
+framing both targeted the Primal *Artificer* portrait's extent (x 401..963, y 132..670), recorded
+as "known-good". It is not known-good; it has the same overlap. Measuring vanilla instead (from the
+shipped PNG sizes + `positions.txt` + the half-height rule for non-Basic shaders, all in the same
+1366x768 PNG space our full-screen plates sit in at position 0,0):
+
+    vanilla Spearmaster   x 436..890,  y 131..587      <- the example to follow
+    vanilla Rivulet       x 421..940,  y 203..587
+    -- both stop at 587, just above the name label at y 578 --
+    Primal Artificer                   y 133..668      (STILL DEFECTIVE, see below)
+    Primal Spearmaster, before         y 132..609
+    Primal Rivulet, before             y 133..669      (ran to the bottom of the description label)
+
+After the fix, with both build scripts retargeted onto `y 131..587` centred on x 683:
+
+    Primal Rivulet        x 448..918,  y 131..587
+    Primal Spearmaster    x 469..896,  y 132..587
+
+**This also finally explained Gotcha #10's "unidentified" ~83px render offset: it is
+`SlugcatPage.sceneOffset`, `(10, 75)` for these characters.** See that gotcha for the detail and
+for the text labels' position in PNG space (name y 578..608, description y 608..668) -- the scene
+is shifted by sceneOffset but the labels are not, which is why art-vs-text reasoning kept coming
+out 75px wrong.
+
+**Measure source and target the same way.** Spearmaster's stored source-extent constants had been
+measured with an "anything not pure black" rule while the vanilla figures use alpha-weighted
+luminance > 8; mixing the two under-scaled the art by ~11% on the first attempt at this fix. Its
+constants were re-measured (`x 262..795, y 214..779`, centre `(528, 496)`).
+
+### Second round, same day: one shared size for all three
+
+The user checked the first fix in game: Rivulet had moved up but was "a little too big", Artificer
+had not moved at all (it was deliberately left out of round one), and they asked for all of them at
+one size -- "scale them down to 90% and recenter them... make the portrait same size as the other
+characters". So all three were put on one target: height 410, centred on (683, 359). Seeing THAT, the user then
+asked for Spearmaster and Artificer 10% bigger, which is where it landed:
+
+    Rivulet      y 154..564  h 410
+    Spearmaster  y 134..585  h 451
+    Artificer    y 134..585  h 451
+
+The shared constant is TARGET_CENTRE (683, 359) -- all three grow symmetrically about it, so sizes
+can be tuned per character without anything drifting off-centre. 451 still sits above vanilla's own
+bottom edge (587 on both vanilla Rivulet and Spearmaster), so the extra size costs no text
+clearance. Each script carries its own SCALE.
+
+For context, the vanilla portraits this sits among (same measurement rule) are not themselves one
+size -- Rivulet 384, Gourmand 429, Spearmaster 456, Artificer 465, Saint 515, and the three
+base-game ones 597-650 with backgrounds running off the top of the screen. 410 sits at the small
+end of that range, which is what the user asked for; it is not a number vanilla itself uses.
+
+**Artificer got an art-source/ tree in the process.** It was the one character without one -- its
+component plates WERE the source, already composed on the 1366x768 canvas -- so reframing in place
+would have been a one-shot, non-idempotent edit (run twice, scaled twice). The untouched components
+were copied to `art-source/primal artificer/` and the new `scripts/build-artificer-scene.py` derives
+`scenes/` from them, matching how the other two work. `scripts/build-artificer-plates.py` is
+superseded and marked as such; it is kept only for the layer-order history in its docstring.
+
+## Primal Rivulet portrait scene (2026-11-30)
+
+Third character to get custom select-screen art. Source was a Krita file the user dropped in
+Downloads (`primal rivulet.kra`), now kept as the master at
+`src/Primal/art-source/primal rivulet.kra` with its extracted layers beside it.
+
+- **Extracting the layers needed a .kra reader, not an unzip.** Krita stores paint layers as
+  tiled, channel-planarised, LZF-compressed raw buffers under `<doc>/layers/layerN`; there are no
+  per-layer images in the file, and Krita's CLI has no batch layer export (that is a GUI/plugin
+  feature). `scripts/kra-extract-layers.py` reads the format directly -- it is generic, so point
+  it at the Artificer or Spearmaster masters too if those ever need re-extracting.
+- **Three decisions in that reader are easy to get wrong and silent when wrong**: tiles are
+  PLANARISED (plane j = byte j of every pixel, not interleaved RGBA), channel order as stored is
+  **BGRA**, and these files are RGBA16 with a **linear** gamma TRC, so values need the sRGB
+  transfer function on the way to 8-bit. The self-check that separates all three: composite the
+  extracted layers bottom-up in linear light honouring each layer's own opacity/visibility, and
+  compare to Krita's own `mergedimage.png`. Correct gives mean |error| **0.058/255**; compositing
+  in sRGB gives 0.666 and reading channels as RGBA gives ~10. Use that test, don't eyeball a layer.
+- **Two source-layer subtleties that the per-layer PNGs deliberately do NOT bake in** (the
+  extractor writes every layer at full strength and reports the metadata instead, so the build
+  script decides): `backgr rain` is a 66/255 opacity layer, and `ball 2` is *hidden* in Krita but
+  wanted -- it is the alternate held item, which is exactly what the game's own `Slugcat - 1b` and
+  `End Moon 2` slots are for (the `Slugcat_Rivulet_Cell` and `AltEnd_Rivulet_Robe` variants).
+- **Framing reused the Spearmaster method and its warning** (Gotcha #10 -- never frame against a
+  screenshot's coordinates). Measured in PNG space: this art's drawn extent is x 241..805,
+  y 260..808, scaled by 535/548 and centred on (683, 401) lands it on **x 408..959, y 133..669**
+  against the Artificer reference's x 405..960, y 133..668 -- within 3px on every edge. Measuring
+  the Artificer art with the same "alpha-weighted luminance > 8" rule reproduces the extent its
+  own build script recorded, so the two numbers are comparable. A plain alpha bbox is **not**: this
+  art's near-invisible rain streaks reach ~150px further than anything visible.
+- **The rain got its own depth plate** rather than being flattened into the backdrop -- it takes
+  the `WaterPipes - 3` slot (depth 3.1), between the backdrop (3.6) and the plants (2.8), so it
+  parallaxes separately. The black matte layer is omitted from every depth plate (menu rain shows
+  through) and used only behind the opaque `- Flat` composites, same rule as Spearmaster.
+- **FileMap is an exact bijection with the game's own layer names, checked mechanically**: the 21
+  names the four builders (`BuildRivuletScene`, `BuildRivuletEndScene`, `BuildRivuletAltEndScene`,
+  `BuildRivuletAltEndRobeScene`) pass, against the 21 keys in the map -- none missing, none extra.
+  Note the last two scenes share one folder and differ only by the `Moon`/`Moon 2` and
+  `Flat`/`Flat 2` swap, which is why five scene IDs map onto three folders.
+- **Two non-art changes were REQUIRED for the art to be visible at all**, and are the thing to
+  remember when a fourth character gets art: `PrimalUnimplementedPortraits` blacked Rivulet's
+  portrait out on every frame (`GrafUpdate` Postfix), which would have painted over the new art
+  regardless of what loaded; and `PrimalCharacterNames` still described Rivulet as "Primal version
+  not implemented". Both now exclude Rivulet. **The new description's intro line is a placeholder**
+  written to match Artificer's register -- unlike Spearmaster's, no specific wording was requested,
+  so it is the one piece here the user may well want to rewrite.
+- **Kept as a near-copy of the other two reskins rather than generalised.** Both existing files
+  carry a note saying the third character is when to factor all three into one table-driven
+  reskin; that was put to the user and they chose to copy once more, to keep two already-working
+  portraits at zero risk. The note now stands for whoever adds a fourth.
+- **Verified:** builds clean (0 warnings, 0 errors), deploys, and every deployed scene file is
+  byte-identical to the repo copy. The mod loads in-game with no errors. **The art itself has NOT
+  been seen on screen** -- the user was actively using the PC, so driving the menus was not
+  attempted. Unseen: the select screen, both ending scenes, and all three flat-mode variants.
 
 ## Precycle creatures vanish (2026-11-21)
 
@@ -953,20 +1081,35 @@ across every scene variant. The ~10px spread between them is parallax — `MenuD
 moves a layer by up to `80/depth` (~22-38px) depending on the instant the shot was taken — so treat
 the offset as ~83px ± parallax, not an exact constant. Horizontal is 1:1 (dx within a few px).
 
-**The cause is not identified.** `MenuDepthIllustration.GrafUpdate` overwrites `sprite.y` with its
-own `pos.y - CamPos.y*80/depth`, discarding the owner's position, and with `anchorY = 0` and
-`positions.txt` all `0, 0` a 1366x768 texture should land exactly on the screen — yet it measurably
-does not. Don't spend time rederiving this from the decompiled source before checking whether it
-still reproduces; it may be a Futile/atlas or screen-scaling detail outside `MenuScene` entirely.
+**CAUSE IDENTIFIED 2026-11-30: it is `SlugcatSelectMenu.SlugcatPage.sceneOffset`.** `AddImage()`
+sets a per-character offset and the whole `InteractiveMenuScene` is drawn at it — for Rivulet,
+Spearmaster, Artificer, Saint and Gourmand it is `new Vector2(10f, 75f)`; Survivor, Sofanthiel and
+Watcher use `(-10f, 100f)` and Hunter `(10f, 45f)`. Menu y counts up, so `+75` draws the scene 75px
+HIGHER on screen than its PNG row, with x shifted +10. That is the whole of the measured "~83px",
+and the ±parallax spread explains the rest. Nothing mysterious, and nothing to do with Futile.
 
-**How to avoid the whole problem:** never frame new art against screen coordinates. Frame it in PNG
-space against an existing, known-good portrait — the Artificer art occupies x 401..963, y 132..670
-in its own PNGs, and anything placed on that same box lands where Artificer lands, offset and all.
-`scripts/build-spearmaster-scene.py` does exactly this and documents the numbers in its header.
+**The practical consequence, which bit twice:** the scene moves but the name/description labels do
+NOT — they are separate `subObjects` of the page at absolute menu coords. So to reason about art vs
+text in PNG space, shift the TEXT down by `sceneOffset.y`. The labels (`imagePos` is `(683, 484)`;
+`difficultyLabel` at `imagePos.y - 249`, size 30; `infoLabel` 60 lower, size 60, both centred within
+their rect — `MenuLabel.GrafUpdate` does `label.y = DrawY + size.y/2`) land, in PNG space, at:
 
-**Lesson:** when matching new art to existing art, compare the two ASSETS in their own coordinate
-space, not two screenshots — a screenshot has the engine's own unexplained transforms already baked
-into it, and copying numbers out of one silently imports those transforms a second time.
+    name         x 573..773,  y 578..608
+    description  x 473..873,  y 608..668
+
+**How to avoid the whole problem:** frame new art in PNG space against **vanilla's own portraits**,
+never against another Primal one. Measured from the shipped PNGs' sizes + their `positions.txt` +
+the half-height rule for non-Basic shaders: vanilla Spearmaster occupies x 436..890, y 131..587 and
+vanilla Rivulet x 421..940, y 203..587 — **both stop at y 587**, i.e. just above the name label.
+Use `y 131..587`, centred on x 683. `scripts/build-rivulet-scene.py` and
+`build-spearmaster-scene.py` both document and implement exactly this.
+
+**Lesson (updated 2026-11-30, after this bit a third time):** comparing ASSETS rather than
+screenshots is necessary but not sufficient — the asset you compare against must be **vanilla**.
+The first Spearmaster/Rivulet framing used the Primal *Artificer* art as the "known-good" box, but
+that art has the same defect, so both inherited it and the user reported both portraits colliding
+with the text. An in-repo asset is not a reference just because it shipped; only the game's own
+art is.
 
 ### Gotcha #9 — changing a `Configurable<T>`'s default in source code never retroactively changes an already-saved value
 

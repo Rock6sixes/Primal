@@ -1,0 +1,98 @@
+[
+  {
+    "name": "foreground",
+    "opacity": 255,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      92,
+      607,
+      896,
+      902
+    ]
+  },
+  {
+    "name": "cat",
+    "opacity": 255,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      409,
+      302,
+      803,
+      819
+    ]
+  },
+  {
+    "name": "ball 1",
+    "opacity": 255,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      400,
+      460,
+      496,
+      552
+    ]
+  },
+  {
+    "name": "ball 2",
+    "opacity": 255,
+    "visible": false,
+    "composite": "normal",
+    "bbox": [
+      399,
+      459,
+      495,
+      557
+    ]
+  },
+  {
+    "name": "backgr plants",
+    "opacity": 255,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      142,
+      94,
+      835,
+      898
+    ]
+  },
+  {
+    "name": "backgr rain",
+    "opacity": 66,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      210,
+      190,
+      784,
+      938
+    ]
+  },
+  {
+    "name": "background",
+    "opacity": 255,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      167,
+      207,
+      808,
+      828
+    ]
+  },
+  {
+    "name": "black phil",
+    "opacity": 255,
+    "visible": true,
+    "composite": "normal",
+    "bbox": [
+      0,
+      0,
+      1024,
+      1024
+    ]
+  }
+]

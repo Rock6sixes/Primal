@@ -20,12 +20,41 @@ which moves a layer by up to 80/depth (~22-38px) depending on when the shot was 
 screen coordinates for PNG coordinates is exactly what made the first correction wrong a second
 time, so the target below is expressed purely in PNG space.
 
-In PNG space the known-good Artificer portrait occupies x 401..963, y 132..670 (its full drawn
-extent, i.e. anything not pure black). This art is scaled and placed so its own full drawn extent
-lands on that same box: source extent (210,214)-(949,850), centre (580,532), scaled by
-538/636 = SCALE so the heights match, then centred on TARGET_CENTRE. The result lands on
-x 370..996, y 132..670 -- the same vertical band as Artificer, so it clears the title text by the
-same margin the reference does, with ~98px of bottom and ~132px of top slack for parallax.
+**And do not frame it against another PRIMAL portrait either (2026-11-30 fix).** The first
+correction targeted the Primal Artificer portrait's drawn extent (x 401..963, y 132..670) as
+"known-good". It was not: the user reported this art and the Rivulet art both colliding with the
+name/description text, "which standard arts don't", and Artificer has the same defect, so using it
+as the reference propagated the error.
+
+The real reference is what the game itself ships. Vanilla's portrait art, measured from its PNGs'
+sizes plus its positions.txt and the half-height rule for non-Basic shaders (so it is in the same
+1366x768 screen space as our plates, which sit at position 0,0 and so map 1:1):
+
+    vanilla Spearmaster painted extent   x 436..890,  y 131..587   (h 456)
+    vanilla Rivulet     painted extent   x 421..940,  y 203..587   (h 384)
+    -- both stop at y 587 --
+    Primal Artificer (defective, unfixed)             y 133..668
+    Primal Spearmaster, previous build (defective)    y 132..609
+    Primal Rivulet, first build (defective)           y 133..669
+
+All three Primal portraits share one vertical CENTRE, (683, 359), and sit inside the band every
+vanilla portrait uses, clear of the name label. They do NOT share one height any more -- after
+seeing them in game the user asked for Spearmaster and Artificer 10% bigger than Rivulet:
+
+    Rivulet      y 154..564   h 410        Spearmaster  y 134..585   h 451
+    Artificer    y 134..585   h 451
+
+451 still lands above vanilla's own bottom edge (587 on both vanilla Rivulet and Spearmaster), so
+the extra size costs nothing in text clearance. Each build script carries its own SCALE; the shared
+thing is TARGET_CENTRE, so growing a portrait grows it symmetrically about that centre.
+
+This art's source extent is x 262..795, y 214..779, centre (528, 496), scaled by 410/565 = SCALE,
+then centred on TARGET_CENTRE. The result lands on x 491..875, y 154..563.
+
+Note the source extent above was RE-MEASURED on 2026-11-30 with the same "alpha-weighted
+luminance > 8" rule used for the vanilla figures. The earlier constants here, (210,214)-(949,850)
+centred (580,532), came from a looser "anything not pure black" rule; mixing the two
+under-scales the art by ~11%. Measure source and target the same way or the scale is wrong.
 
 Re-measure and update SRC_EXTENT_CENTRE/SCALE if the source art is ever redrawn.
 """
@@ -41,9 +70,9 @@ DEST = ROOT / "src/Primal/scenes/primal spearmaster"
 SCREEN = (1366, 768)
 SOURCE = 1024
 
-SCALE = 0.846               # 538 / 636: source drawn-extent height -> Artificer's drawn-extent height
-SRC_EXTENT_CENTRE = (580, 532)
-TARGET_CENTRE = (683, 401)  # canvas centre horizontally; Artificer's own drawn-extent centre vertically
+SCALE = 0.799               # 451 / 565: source drawn-extent height -> this character's target
+SRC_EXTENT_CENTRE = (528, 496)
+TARGET_CENTRE = (683, 359)  # screen centre horizontally; the shared Primal band vertically
 
 # Where the scaled source sits in the PNG, and so the crop box that realises it. PIL fills
 # out-of-bounds area with transparent, which is exactly what the non-backdrop layers want.

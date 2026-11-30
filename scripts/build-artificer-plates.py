@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Rebuild the Primal Artificer scene's flattened plates from its five component layers.
+"""SUPERSEDED 2026-11-30 by scripts/build-artificer-scene.py -- use that instead.
+
+It does everything this does AND reframes the components from art-source/ first, so it is
+re-runnable. This file is kept only for the layer-order history below; running it will rebuild
+the derived plates from whatever is already in scenes/, which is harmless but pointless.
+
+Rebuild the Primal Artificer scene's flattened plates from its five component layers.
 
 Unlike the Spearmaster art there is no separate art-source/ tree for Artificer -- the component
 layers ARE the source, and several of the shipped files are just flattened stacks of them. That was
