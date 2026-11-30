@@ -106,9 +106,11 @@ column (`ColumnSidePadding = 8f` is doing its job -- see that constant's own com
 history), and the Community Challenges picker tab, the one view with enough content to fill its
 grid, looks right.
 
-## Open items (as of 2026-11-10)
+## Open items (as of 2026-11-16)
 
 Built but **not yet tested in-game**:
+- Rain Timer HUD readout (2026-11-16): on by default, sits under the campaign timer, negative
+  during a precycle. See its own section below.
 - Rivulet shelter routing: Sleep In Every Shelter requirement + Permanent Shelter Failure gimmick
   (2026-11-05). Checklist in its own section below.
 - Precycle Timer rework (2026-11-10): head start in seconds (0-480, default 60), Random length
@@ -116,26 +118,22 @@ Built but **not yet tested in-game**:
 - Chains rescan fix (2026-11-10): untracked creatures in a tracked room get picked up within half a
   second. See "Chains: creatures left unchained" below.
 - Survivor Community Challenges count requirement (2026-11-10), see its section below.
-- Rivulet shelter counter HUD (2026-11-17), see "Rivulet shelter counter" below.
-- Precycle vs Remix "Disable shelter failures"/"Faster shelter opening" fix (2026-11-19), see
-  "Precycle lost after death/sleep" below.
-- Starving-sleep rollback for shelter markers (2026-11-20), see "Starving sleep then death" below.
-- Creatures hiding in dens during Rivulet's precycle (2026-11-21), see "Precycle creatures vanish" below.
-- Primal Rivulet portrait art (2026-11-30): builds, deploys and loads with no errors, but the
-  art has **not been seen on screen** -- see "Primal Rivulet portrait scene" below. Also
-  removed Rivulet from the "not implemented" portrait blackout and gave it a real (placeholder-
-  worded) description, both of which the art needed in order to show at all.
-- Portrait framing fix (2026-11-30, two rounds): the user reported the Rivulet and Spearmaster
-  portraits overlapping the name/description text, then after round one that Rivulet was still too
-  big and Artificer had not moved, then after round two that Spearmaster and Artificer wanted 10%
-  more size. Final: Rivulet h 410, Spearmaster and Artificer h 451, all centred on (683, 359),
-  deployed. Rounds one and two were seen in game by the user; **round three has not been**.
-  See "Portrait framing fix" below.
 - Primal Spearmaster portrait art (2026-11-14): confirmed loading AND seen on screen; the user
   reported the first build was mis-framed (ran off the top, collided with the title text) and the
   framing was reworked against the Artificer reference — see Gotcha #10. The reframed art is
   deployed but **the corrected framing has not itself been seen on screen yet**. Still unseen at
   any point: the two ending scenes (`End_Spear`, `AltEnd_Spearmaster`).
+- Rivulet shelter counter HUD (2026-11-17), see "Rivulet shelter counter" below.
+- Precycle vs Remix "Disable shelter failures"/"Faster shelter opening" fix (2026-11-19), see
+  "Precycle lost after death/sleep" below.
+- Starving-sleep rollback for shelter markers (2026-11-20), see "Starving sleep then death" below.
+- Creatures hiding in dens during Rivulet's precycle (2026-11-21), see "Precycle creatures vanish" below.
+- Primal Rivulet portrait art (2026-11-30): Rivulet now has a real scene reskin
+  (`PrimalRivuletScene`, art extracted from the user's .kra), not just un-blacked vanilla art as
+  the 2026-11-16 round left it. Builds, deploys, loads clean; see "Primal Rivulet portrait scene".
+- Portrait framing fix (2026-11-30, three rounds): all three Primal portraits were overlapping the
+  name/description text. Final: Rivulet h 410, Spearmaster and Artificer h 451, all centred on
+  (683, 359). Rounds one and two were seen in game by the user; **round three has not been**.
 - Decided 2026-11-10 (user): Saint's No Hold skips the first cycle by default
   (`NoHoldSettings.DefaultInertUntilCycleFor` -> 1 for Saint, 0 for everyone else); Chains escape
   timer off by default (`DefaultEscapeTimerSeconds = 0`, was 90). Saved Remix values still win.
@@ -143,6 +141,8 @@ Built but **not yet tested in-game**:
 Waiting on a user decision:
 - No design yet for Watcher (and any character missing from CHARACTER_DESIGN_STATUS.md).
 - TimeLimit game-over screen: deliberately deferred by the user.
+- Void Sea ending (Primal Artificer): investigated 2026-11-14, not yet designed or implemented --
+  see "Void Sea ending sequence (investigation only, 2026-11-14)" below for the full vanilla trace.
 
 Older items this doc still lists as untested (from Sept. 2026 -- may since have been checked by
 the user; confirm and prune): Threat Slowdown, NoPassages, Inv roster entry, gimmick-assignment
@@ -288,6 +288,52 @@ Unaffected: death rain (triggers on `timer >= cycleLength`), story rain visuals/
 (`RainApproaching` uses `preTimer` during a precycle). Hot getter: `preTimer > 0` checked first, gimmick
 check cached per RainCycle. Builds clean; **not yet tested in-game**.
 
+**Follow-up the same day, after live play: the getter was not enough.** Tested as Rivulet; UW_D06's
+two grapple worms (`(X-Red,Artificer,Spear,Inv)UW_D06 : 3-Tube-2` in
+`mergedmods/world/uw/world_uw.txt` -- den 3, two TubeWorms) still never appeared. Reason: staying in
+a den is a ONE-WAY LATCH, and the latch is in the getter's callers, not the getter.
+`AbstractCreature.InDenUpdate` (`AbstractCreature.cs:346-356`) opens with
+`if (!(remainInDenCounter > -1 && ...)) return;` and then
+`if (WantToStayInDenUntilEndOfCycle()) { remainInDenCounter = -1; }` -- so the first tick that
+answers "yes" pins the counter at -1 and every later tick returns at line one, whatever
+`TimeUntilRain` says by then. Den spawns start at `Random.Range(100, 1000)` ticks
+(`AbstractCreature.cs:300`), so that first answer lands within seconds of a world load, and nothing
+reverses it until the next sleep. Worth noting for future patches of this shape: raising a number
+that gates a latch only helps if the patch is already live the first time the latch is evaluated.
+
+Second fix in `Gimmicks/PrecycleCreatureDens.cs`, patching the two latch points instead of the
+number they read: `PrecycleDensWantToStayHook` (Postfix on
+`AbstractCreature.WantToStayInDenUntilEndOfCycle`) flips "stay in" to "come out" while a Primal
+precycle runs, keeping vanilla's own exceptions (dead, health < 0.6) and leaving `preCycle`-tagged
+spawns to vanilla. This matches what vanilla itself wants during a precycle -- its own precycle
+branch in that method (`PrecycleModule && maxPreTimer > 0`) deliberately ignores the abstract AI's
+"stay in den" opinion and returns injury-only; the `TimeUntilRain < 60 s` line earlier in the method
+is simply reached first at 0% cycle length. Prevention is enough on its own: the log shows the gate
+going active at `preTimer=2399` of 2400, i.e. the precycle's first tick, before any creature's first
+`InDenUpdate`.
+
+**The UW_D06 grapple worms were never Primal's doing: KeepThatAwayFromMe bans them.** Worth
+remembering before chasing the next "creature missing" report on this machine. That installed mod
+("bans selected types of things from the game without damaging the save file", config
+`ModConfigs/keepthatawayfromme.txt`) has **59 creature types banned here, `BanCritTubeWorm = true`
+among them**, and it enforces bans through its own `AbstractCreature.InDenUpdate` hook,
+`PhobiaScript.StayInDenUpdate`, which re-pins `remainInDenCounter = -1` every tick. A first version
+of this fix also carried a `PrecycleDensLatchHook` that released already-pinned latches; the test
+log showed it was fighting only that mod -- all 20 distinct types it released are on the ban list,
+and Scavenger, the one type it never touched, is the one type not banned -- while overriding the
+user's own bans and crashing in `AbstractCreature.IsExitingDen` (NullReferenceException in
+`exceptionLog.txt`, through `MoveEntityOutOfDen` inside that mod's hook) by shoving a creature out
+of a den another mod meant to hold shut. It was removed; don't reintroduce that shape of fix
+without first establishing the latch is vanilla's.
+
+Confirmed from the 2026-11-21 log: the getter Postfix does fire (`getter calls=15285/raised=15285`,
+so no Mono-inlining problem) and creatures are released world-wide during the precycle. Still
+unconfirmed visually, because almost every creature type is banned on this machine -- test with
+Scavengers or Flies (the two unbanned types), or with KeepThatAwayFromMe off.
+`PrecycleDens.Verbose` leaves diagnostics on: the gate line (cycle state + getter-Postfix call
+count, which separates "patch never fires" from "latch already thrown") and a once-a-second dump of
+the player's room's dens. Turn it off once confirmed.
+
 ## Starving sleep then death (2026-11-20)
 
 Reported: starving in a shelter breaks it (fine), but dying afterwards sends you back to the
@@ -336,31 +382,174 @@ Only other vanilla reader of these options (SleepAndDeathScreen line ~772) just 
 screen itself. Builds clean; **not yet tested in-game** -- test with "Disable shelter failures"
 and "Faster shelter opening" both on: die, then sleep, and confirm a precycle each time.
 
-## Rivulet shelter counter (2026-11-17)
+## Void Sea ending sequence (investigation only, 2026-11-14)
 
-Explicit request: entering a shelter fades in a "SHELTERS  slept / total" counter at the top of the
-screen; the total is every shelter in every region of the character's campaign. Built in
-`Gimmicks/ShelterCounter.cs`; compiles clean, **not yet tested in-game**.
+User wants a future gimmick-gated change to Primal Artificer's void-sea ending (reached via
+SB_L01 -> swim into the lake -> special no-drowning room -> dragged down -> cutscene), but asked
+explicitly to find and understand the vanilla mechanism FIRST, before any code changes. **Nothing
+in this section is implemented. No code was touched.** All `reference/GameSource/` paths below;
+none of this is patched by Primal yet (confirmed by grepping `src/Primal/` for `VoidSea`,
+`VoidSpawn`, `VoidWorm`, `SB_L01` -- zero hits).
 
-- **Regions:** `SlugcatStats.SlugcatStoryRegions` -- for Rivulet (MSC on) 14: SU HI DS CC GW SH VS
-  SL SI LF UW RM SB MS. Rivulet has no optional regions (`SlugcatOptionalRegions`). Same list
-  SleepEveryShelterRequirement already uses.
-- **Total (`ShelterTotals`):** builds each region's World with vanilla's own `WorldLoader` in
-  `LoadingContext.FASTTRAVEL` with `game == null` (exactly what FastTravelScreen does), stepped one
-  `Update()` per frame from a `RainWorldGame.Update` Postfix (same non-blocking pattern OverWorld
-  uses at region gates), one region at a time. Counts `World.shelters` minus `DisabledMapRooms`
-  minus timeline-broken shelters (`ShelterSleepRecords.IsVanillaBrokenOrUnforced`, new -- reads the
-  pre-forcing snapshot, or the live array when there is none), de-duplicated by room name. Cached
-  for the whole process. Logs `[ShelterCounter] ... XX has N counted shelter(s)` per region and a
-  final `total N`. A region that fails or isn't found is skipped and named in that final line.
-- **Slept:** shelters in that set with a ShelterSleepRecords marker for the character.
-- **HUD (`ShelterCounterHud`):** added to every Primal-slot single-player story HUD
-  (`HUD.InitSinglePlayerHud` Postfix); shows only while the requirement is assigned and the player
-  is in a shelter (not mid-shortcut). ~0.75 s fade in/out, recounted on entry and once a second.
-  Shows "SHELTERS  counting..." until the background count finishes.
-- **Test:** as Primal Rivulet, the log should list all 14 regions with counts within a few seconds
-  of starting a cycle; standing in a shelter shows the counter; after a sleep, the next cycle's
-  counter is one higher.
+**The no-drowning swim room.** Any room carrying the `RoomSettings.RoomEffect.Type.VoidSea` effect
+(`RoomSettings.cs:89`) gets a `VoidSeaScene` object attached generically, by room EFFECT, not by
+room name (`Room.cs:943-945`). That scene sets `Player.inVoidSea = true` once the player's Y
+crosses its internal "horizon" line (`VoidSeaScene.cs:1047`), and every tick thereafter
+`VoidSeaScene.VoidSeaTreatment()` forcibly resets `player.airInLungs = 1f; player.lungsExhausted =
+false;` (`VoidSeaScene.cs:1307-1308`) -- not a one-time flag check, a continuous override, alongside
+custom buoyancy/velocity math replacing normal swim physics.
+
+**The drag-down creature is NOT `VoidSpawn`.** First guess was wrong: `VoidSpawn`/
+`VoidSpawnKeeper`/`VoidSpawnWorldAI` (found via an SB_L01 grep hit) are purely cosmetic ambient
+fish/particle swarms drifting through any void-sea room -- they never touch the player. The real
+drag mechanism is **`VoidWorm`** (`VoidSea/VoidWorm.cs`), a `Phase` state machine: `Idle ->
+GetToPlayer -> Looking -> AttachingString -> StringAttached -> SwimUp -> SwimDown ->
+DepthReached` (plus a separate Saint-only ascension branch, irrelevant here). Triggers once the
+player swims below Y < -25000 (`VoidWorm.cs:803-805`). The "drag" itself is direct velocity
+injection into the player's body chunk (`VoidWorm.cs:936`), not a grab/parent relationship --
+the player keeps normal physics/input the whole time, just continuously shoved toward the worm.
+
+**Artificer's ending is a hard character-check branch, confirmed distinct from every other
+character -- not a drowning death, a "dissolve" visual.** Two separate Artificer-specific checks in
+`VoidWorm.cs`:
+- `VoidWorm.cs:905-908`: while `Looking`, Artificer skips the normal `AttachingString` tether phase
+  entirely and jumps straight to `SwimDown`.
+- `VoidWorm.cs:966-995`: inside `SwimDown`, every OTHER character's path progressively destroys the
+  ceiling/worms/distant-worms/etc. as they go deeper, eventually reaching `Phase.DepthReached` ->
+  worm releases the player -> `TheEgg` (`VoidSeaScene.cs:325-439`, the literal "light" object)
+  activates and the player swims into it for the real ending fade. For Artificer specifically
+  (`VoidWorm.cs:966`'s `if` is skipped), none of that happens -- `Phase.DepthReached`/`TheEgg` are
+  **never reached at all**. Instead, once the worm passes Y -35000 (`VoidWorm.cs:992-994`), it sets
+  `voidSea.fadeOutLights = true`, which activates a wholly separate method:
+  `VoidSeaScene.ArtificerEndUpdate()` (`VoidSeaScene.cs:1751-1807`). On a fixed timer tick it calls
+  `player.InitiateDissolve()` (`Player.cs:3632-3640`: sets `player.dissolved = 0.01f` + a shockwave
+  effect), then ramps `player.dissolved` up to 0.4 over ~1400 ticks (a looping "Core" sound plays
+  throughout) -- this `dissolved` field IS the breaking-apart visual (consistent with Artificer
+  being a machine, not flesh). Then a BLACK fade (`FadeOut`, not `TheEgg`'s white-then-grey fade),
+  and once that completes, `ExitToVoidSeaSlideShow()` fires directly -- same final trigger everyone
+  else reaches, via a completely different visual path. `inVoidSea` still prevents drowning for
+  Artificer throughout -- this is not a breathing/drowning death, it is a scripted dissolve.
+
+**The cutscene/ending trigger**, same for everyone once reached: `TheEgg` (non-Artificer) or
+`ArtificerEndUpdate`'s black fade (Artificer) calls `RainWorldGame.ExitToVoidSeaSlideShow()`
+(`RainWorldGame.cs:1769-1780`), which calls `BeatGameMode(this, standardVoidSea: true)`
+(`RainWorldGame.cs:3056` on) -- sets `deathPersistentSaveData.ascended = true`, finalizes stats.
+Primal already has a generic Postfix hook on `BeatGameMode` itself
+(`SurvivorEvents.cs:308-318` -> `OnGameEnding` event, consumed by `AscensionRequirement`/
+`PerseveranceRequirement`/`ReachEndingSettings` in `Requirements.cs`) -- but that only fires AFTER
+the ending has already fully played out, so it's useless for intercepting or altering the
+swim/drag/dissolve-or-egg sequence itself. Any gimmick-gated change to the sequence would need new
+Harmony patches on `VoidSeaScene`/`VoidWorm` directly (and `Player.InitiateDissolve`/`TheEgg` if the
+change needs to touch the visual side) -- none of which exist yet.
+
+**SB_L01's actual role**: the whole chain above is generic, gated purely on the `VoidSea` room
+effect -- `VoidWorm`'s state machine never checks room name. SB_L01 is just the one room in the
+base SB region that happens to carry that effect for the standard ending; it's ALSO
+hardcoded in a few places, but only in the cosmetic `VoidSpawn` ambient-particle layer (mill-around
+rectangle `VoidSpawn.cs:129`, "always viewed" special case `VoidSpawnKeeper.cs:37`, pathing
+behavior assignment `VoidSpawnKeeper.cs:173,224`, region flow-destination `VoidSpawnWorldAI.cs:38`)
+-- none of which affect the actual drag/dissolve/cutscene mechanism traced above.
+
+(That investigation is what the section below was then built from.)
+
+## Chains: Primal Artificer's void-sea ending (2026-11-14)
+
+Explicit request: when Artificer has the Chains gimmick enabled and takes the void-sea
+(ascension) route, swimming down past SB_L01 attaches 10 custom void chains to her that come up
+from far below; after ~10 s they quickly stiffen, a second later they drag her down at the void
+worm's speed (more chains keep being added while pulling), and when vanilla's dissolve animation
+finishes every chain shatters with a louder version of the Chains room-clear sound. Purely
+cosmetic and entirely self-contained: no gameplay effect, no other gimmick/requirement involved,
+nothing outside this one ending on this one character touched.
+
+Implemented in `Gimmicks/ChainsVoidSeaEnding.cs` -- one Postfix on `VoidSeaScene.Update`
+(namespace `VoidSea`, not global -- the decompiled source uses a file-scoped namespace line that's
+easy to miss when reading from line 12 down), a `PullChain : VoidChain` subclass that re-implements
+`VoidChain.Update` with a stiffness blend, and a `PullChainFragment` for the break (vanilla's
+`ChainFragment` self-deletes below y = -100, i.e. instantly in the void sea). The file's header
+has the full trace of vanilla's Artificer void-sea route (worm `SwimDown` -> `fadeOutLights` ->
+`ArtificerEndUpdate` -> dissolve 960..2360 -> black fade -> `ExitToVoidSeaSlideShow`) and of
+every design decision (anchors relative to Artificer, endpoints swapped so the bright end is on
+her, halo hidden, layered sound). It reads vanilla's public timers and never alters them, so the
+ending fires exactly when vanilla would.
+
+Gotcha found while building: `Custom.DirVec` / `Custom.DistLess` / `Custom.RNV` fail to compile
+from this project with "type 'float2' is defined in an assembly that is not referenced
+(Unity.Mathematics)" -- the game assembly has overloads taking Unity.Mathematics types, and
+overload resolution needs that assembly even when the Vector2 overload is meant. Plain
+`Vector2` math was used instead; `Custom.LerpMap` has the same problem. No other file in this
+project calls those four helpers, so this is the first time it has come up.
+
+First in-game test (2026-11-14): chains attached (log line at y=-804), then the game crashed one
+screen later -- `exceptionLog.txt` in the game folder: "MethodAccessException: Method
+`MoreSlugcats.VoidChain.ConnectToWalls()' is inaccessible from `PullChain.Update`". Gotcha #1:
+`reference/GameSource` AND `lib/PUBLIC-Assembly-CSharp.dll` both show that method as public; the
+real game has it private. **Fast, reliable way to check real accessibility, now proven:** a
+PowerShell 5.1 one-off that `ReflectionOnlyLoadFrom`s the REAL
+`RainWorld_Data\Managed\Assembly-CSharp.dll` (with a `ReflectionOnlyAssemblyResolve` handler
+pointing at that Managed folder) and prints `IsPublic`/`IsPrivate` for each member by name --
+every member the new file touches was checked that way in one call; only `VoidChain.ConnectToWalls`,
+`VoidChain.Connect` and `VoidWorm.behavior` turned out private. Fixed by re-typing the two
+helpers inside `PullChain` and reflecting `behavior` via a cached `AccessTools.Field`. Note
+`exceptionLog.txt`/`consoleLog.txt` in the game's root folder are where a hard crash's managed
+stack trace actually lands -- BepInEx's `LogOutput.log` only had the mod's own last Info line.
+
+Second in-game test (2026-11-14, after the fix): **the whole sequence worked.** Revisions then
+requested and made in the same session: trigger moved from 800 px below SB_L01 to ~10 screens
+(8000 px, "past the yellow background"); `Chain_Lock` stinger when the chains appear; pull speed
+x10 (`PullSpeedMultiplier`); player input taken away at pull start (`Player.NullController`,
+handed back only on abort); instead of one break at dissolve-end, chains are released one at a
+time from dissolve START (ArtificerEndUpdate timer 720), each with a normal `Chain_Break`, evenly
+spaced so the last one goes one second before the slideshow (timer 2560 - 40) with the louder
+layered stinger.
+
+Third in-game test (2026-11-14): worked, but "void worm could not catch up" at a flat 400 px/tick
+(the ending's own trigger is the worm reaching her and looking for 600 ticks -- its Float()
+movement is only ~50 px/tick once it is within 2000 px, so a fast-moving target keeps it out of
+the 800 px Looking radius). Changes made: pull staged on the worm's phase (100 px/tick approach,
+50 while it looks, 400 once SwimDown/fadeOutLights -- the 50 is this session's own addition on
+top of the requested 100/400 so the worm can actually hold position beside her); control handed
+back (NullController removed; only vel.y is owned, vel.x eased so her input still works);
+sideways wander on the pull with the chains leaning to match (`Wander*` constants, `PullChain.Lean`);
+stiffness 0.92 -> 0.98.
+
+Fourth in-game test (2026-11-15): worked. Changes made: trigger 8000 -> 4000 px (~5 screens);
+sideways wander REVERTED (chains visibly swayed) -- chains are straight down again and
+"shaky" is now per-tick velocity jitter + `Room.ScreenMovement` camera shake scaled by speed;
+slugcat stretch while dragged, done the way vanilla's worm thread does it (only `bodyChunks[0]`
+gets the full pull, `bodyChunks[1]` lags by `StretchLag` so the 17 px body connection
+over-stretches); chains moved from the "Foreground" sprite layer to "Background" (behind the
+player's Midground sprites, above the void backdrop, same layer as the worms) -- done by
+re-listing `IDrawable` on `PullChain` and re-implementing `InitiateSprites`/`AddToContainer`,
+because `VoidChain.InitiateSprites` calls its own `AddToContainer` non-virtually.
+
+Fifth test (2026-11-15): worked; one tweak -- `StiffnessMax` 0.98 -> 0.75 ("down from 100%
+being what you have now to around 75%").
+
+Sixth test (2026-11-15): lower stiffness did NOT give the wanted effect -- "as you are being pulled
+by the chains, they are essentially static". Added an under-stress shake instead (per-tick
+sideways jitter + travelling wave, scaled by pull speed, applied AFTER the stiffness pass so the
+stiff line itself vibrates; `PullChain.Stress`, `Stress*` constants), anchors untouched. Also a
+near-body fade: `PullChain` now re-implements `IDrawable.DrawSprites` and scales the chain
+mesh's vertex alpha from 0.5 at her body to 1 one tile (20 px) out (`NearBody*` constants) --
+`TriangleMesh.vertices`/`verticeColors` confirmed public in the real assembly first.
+
+Seventh test (2026-11-15): worked. Tweaks: initial `Chain_Lock` now layered x3 (pitches 0.6 /
+0.85 / 1.1) like the final `Chain_Break`, for volume; `StretchLag` 0.06 -> 0.085 so the body is
+~1.5x at 100 px/tick and ~3x at 400 (PhysicalObject.Update integrates chunks before the
+connection halves the excess, so steady-state over-stretch == per-tick lag; 17 px rest length).
+
+Eighth test (2026-11-15): no stretch visible. A `Player.Update` Postfix that hard-set
+`bodyChunks[1]` to a stretched distance from `bodyChunks[0]` was built (commit e8374f1), then
+**reverted on request** (0b7c3b3) -- the lag-based version above is what's in the file now.
+Two facts from that round are still true and worth keeping: `PhysicalObject.BodyChunkConnection`'s
+constructor order is `(chunk1, chunk2, distance, type, elasticity, weightSymmetry)` and `Player`
+passes `1f, 0.5f`, i.e. elasticity 1 (gap fully re-closed every tick), and
+`Player.MovementUpdate` resets `bodyChunkConnections[0].distance` to 17 every tick -- so neither
+chunk-velocity lag nor a one-off distance change can produce a lasting visual stretch. Any future
+stretch attempt needs to act after her physics and before `graphicsModule.Update` (Room.Update
+runs those back to back per object), as that reverted commit did.
+
 ## Primal Artificer layer order fix (2026-11-15)
 
 Reported from live play with a reference image: the yellow chains were drawn behind Artificer and
@@ -439,6 +628,109 @@ scene art from 'scenes\primal spearmaster'`, with no unmapped-layer warnings and
 - `scripts/build-deploy-run.sh` now deploys `scenes/` too, closing this doc's own long-standing
   "Known gaps" entry about scene art needing a manual copy.
 
+## HUD row collision: campaign timer / rain timer / shelter counter (2026-11-17)
+
+Found while merging `main` (shelter counter) into the rain-timer branch. **Three centred labels
+were competing for the same strip at the top of the screen**, and two of them landed on exactly
+the same pixel row:
+
+| Label | y | centred on |
+| --- | --- | --- |
+| Campaign timer (vanilla `MoreSlugcats.SpeedRunTimer`) | `H - (30 + 10*fade)` → `H-30`..`H-40` | screen centre |
+| Rain timer (`RainTimerHud.cs`) | one line below the campaign timer → `H-45`..`H-55` | the campaign timer |
+| Shelter counter (`ShelterCounter.cs`), originally | `H-40`, fixed | screen centre |
+
+The shelter counter only ever shows inside a shelter, and inside a shelter
+`hud.showKarmaFoodRain` is true, so the campaign timer is always at FULL fade there -- i.e.
+exactly `H-40`, the shelter counter's own y. The two strings printed on top of each other.
+**That was already true of `ShelterCounter.cs` on its own, before the rain timer existed** -- the
+merge didn't cause it, it just added a third label to the pile and made it obvious.
+
+First fix was to stack the shelter counter two text rows lower, keeping all three in the centre
+column. **Superseded later the same day**: the user asked for the counter in the top-right corner
+instead, which takes it out of the shared column entirely and is the better answer -- the
+top-centre strip is now just the campaign timer and the rain timer one row below it, and the
+counter owns a corner nothing else uses.
+
+**Lesson for the next HUD element:** this top-centre strip is shared and nothing arbitrates it.
+Before adding a fourth, check this table and claim a row explicitly rather than picking a pixel
+offset that happens to look free in whatever state you tested in.
+
+## Shelter count cache: recompute only when mods change (2026-11-17)
+
+Request: "can we cache the whole shelter analysis thing, since it lags every cycle. run it only
+after detecting mods changed."
+
+**Correcting the premise first, because it matters for what to fix next:** it was NOT recounting
+every cycle. `ShelterTotals._jobs` is a static dictionary that nothing ever clears, so the count
+already survived for the life of the process — confirmed two ways: `BepInEx/LogOutput.log` shows
+exactly one "counting shelters in 14 story regions" block and one "total 109" per launch, and
+`_jobs` has no `Clear()` anywhere. The real cost was rebuilding all 14 regions' Worlds with
+WorldLoader on **every game launch**, which is what gets noticed as an early-session hitch. So if
+per-cycle lag is still visible after this change, **the shelter counter is not what's causing it**
+and something else needs profiling.
+
+What was added (`ShelterCountCache`, same file): the completed shelter-name set is written to
+`Application.persistentDataPath/Primal/shelter-counts.txt` and read back on the next launch, so
+after the first run no World is ever built.
+
+- **Invalidation** is a fingerprint over `ModManager.ActiveMods` — each active mod's `id`,
+  `version`, `checksum` and `loadOrder`, sorted by id, MD5'd. `checksum` is the game's own per-mod
+  content hash (ModManager.cs computes it for its own `checksumChanged` flag), so a mod edited in
+  place invalidates the cache too, not just a version bump. Load order is included because region
+  merging is order-dependent.
+- **Deliberately not narrowed to `mod.modifiesRegions`**, even though that flag exists and would
+  invalidate less often: it is self-reported by each mod's metadata, and a wrong shelter total
+  here is silent and STICKY (it would survive every later launch until some unrelated mod
+  changed). Occasionally recounting after an unrelated mod updates is the cheaper mistake.
+- **Not `Custom.RootFolderDirectory()`** — that's the game folder, under Program Files on a
+  default Windows install and not writable without elevation. Not the game's own
+  `UserData.GetPersistentDataPath()` either: `UserData` isn't in the reference assembly this
+  project compiles against (it's referenced from `OptionInterface.cs` but has no decompiled source
+  in `reference/GameSource/`).
+- **An incomplete count is never cached** (`FinishIfDone` checks `FailedRegions`), for the same
+  stickiness reason — a run that skipped a region would otherwise persist a wrong total forever.
+- Every failure path is non-fatal: missing, unreadable, truncated, older-format or stale file all
+  just mean "no cache", and the original background count runs exactly as before. A fingerprint
+  that can't be computed deliberately becomes a unique value, so it can never accidentally match
+  a stored one.
+- **Reading the log:** `shelter-count cache is current` = used the cache, no scan;
+  `mods changed since the shelter-count cache was written` = recounting on purpose;
+  `no shelter-count cache yet` = first run after this change.
+
+## Rivulet shelter counter (2026-11-17)
+
+Explicit request: entering a shelter fades in a "slept / total" counter; the total is every shelter
+in every region of the character's campaign. Built in `Gimmicks/ShelterCounter.cs`.
+
+**Confirmed working in-game 2026-11-17** (screenshot: "SHELTERS  1 / 109" while standing in a
+shelter). Two changes immediately after that screenshot, both by explicit request: the "SHELTERS"
+caption was dropped (it's now just "1 / 109", and the counting placeholder is a bare "..."), and
+the label moved from top-centre to the **top right** corner, right-aligned at a fixed inset. That
+move also retires the two-row stacking workaround below -- see the HUD row collision section
+above.
+
+- **Regions:** `SlugcatStats.SlugcatStoryRegions` -- for Rivulet (MSC on) 14: SU HI DS CC GW SH VS
+  SL SI LF UW RM SB MS. Rivulet has no optional regions (`SlugcatOptionalRegions`). Same list
+  SleepEveryShelterRequirement already uses.
+- **Total (`ShelterTotals`):** builds each region's World with vanilla's own `WorldLoader` in
+  `LoadingContext.FASTTRAVEL` with `game == null` (exactly what FastTravelScreen does), stepped one
+  `Update()` per frame from a `RainWorldGame.Update` Postfix (same non-blocking pattern OverWorld
+  uses at region gates), one region at a time. Counts `World.shelters` minus `DisabledMapRooms`
+  minus timeline-broken shelters (`ShelterSleepRecords.IsVanillaBrokenOrUnforced`, new -- reads the
+  pre-forcing snapshot, or the live array when there is none), de-duplicated by room name. Cached
+  for the whole process. Logs `[ShelterCounter] ... XX has N counted shelter(s)` per region and a
+  final `total N`. A region that fails or isn't found is skipped and named in that final line.
+- **Slept:** shelters in that set with a ShelterSleepRecords marker for the character.
+- **HUD (`ShelterCounterHud`):** added to every Primal-slot single-player story HUD
+  (`HUD.InitSinglePlayerHud` Postfix); shows only while the requirement is assigned and the player
+  is in a shelter (not mid-shortcut). ~0.75 s fade in/out, recounted on entry and once a second.
+  Right-aligned at the top-right corner (`TopInset` 40 / `RightInset` 30, matching the campaign
+  timer's own 40px top inset). Shows "..." until the background count finishes.
+- **Test:** as Primal Rivulet, the log should list all 14 regions with counts within a few seconds
+  of starting a cycle; standing in a shelter shows the counter; after a sleep, the next cycle's
+  counter is one higher.
+
 ## Survivor: Community Challenges count requirement (2026-11-10)
 
 Explicit request: Survivor's goal is "complete N of the 50 community challenges", N configurable,
@@ -493,6 +785,54 @@ Two causes found by code review:
 Overseers are chainable by default (their ban checkbox defaults off).
 
 
+
+## Rain Timer HUD readout (2026-11-16)
+
+Explicit request: "add an option turned on by default that shows the rain timer in game, below the
+current campaign timer. this timer should be slightly smaller and slightly bluer. if a precycle is
+in place, show the time in negative, as in, how much time there is until the rain timer, so it
+should go -5s, -1s, 0s, 1s, 5s so on."
+
+- New file `Gimmicks/RainTimerHud.cs`: `RainTimerHudPart` (a `HUD.HudPart`) plus
+  `RainTimerHudHook`, a Postfix on `HUD.InitSinglePlayerHud(RoomCamera)` that adds it to
+  `fContainers[1]` -- the same container and the same method vanilla uses to add
+  `MoreSlugcats.SpeedRunTimer`, which IS "the current campaign timer" (an MMF-gated HudPart; read
+  from `reference/GameSource/MoreSlugcats/SpeedRunTimer.cs`, not guessed at).
+- **The displayed value is `rainCycle.timer - rainCycle.preTimer` in ticks.** That single
+  expression covers both halves exactly, not approximately: `RainCycle.Update` skips its `timer++`
+  branch entirely while `preTimer > 0`, so during a precycle `timer` is still exactly 0 (value is
+  `-preTimer`, counting up toward zero) and afterwards `preTimer` is exactly 0 (value is `timer`).
+  There is no window where both are nonzero, and both are 0 when there's no precycle at all.
+- Format drops all-zero leading segments, so the request's own example sequence is literal: `-5s`,
+  `-1s`, `0s`, `1s`, `5s`, then `1m:31s`, then `1h:00m:30s` for a long cycle. Negative seconds are
+  CEILINGed so it holds at `-1s` until the precycle genuinely ends (a plain floor would show `0s`
+  up to 39 ticks early); positive seconds floor, i.e. ordinary elapsed counting.
+  `RainTimerHudPart.FormatCycleTicks` is static and standalone specifically so this can be checked
+  without the game -- 12 cases plus a monotonicity sweep over -2400..2400 ticks were run against a
+  verbatim copy of it before commit.
+- Smaller/bluer = `FLabel.scale = 0.85f` and `new Color(0.65f, 0.78f, 1f)`. Position/fade/alpha
+  rules are copied from SpeedRunTimer so the two lines move and dim together.
+- **Gotcha worth not re-deriving: the anchoring has to happen in `Draw`, not `Update`.** `HUD.Update`
+  walks `parts` BACKWARDS, and this part is added last, so it Updates *before* the campaign timer
+  does -- reading `SpeedRunTimer.pos` from `Update` is always one tick stale and visibly lags it
+  while either line fades. `HUD.Draw` is a separate forward pass after every Update has run, so
+  `SpeedRunTimer.DrawPos(timeStacker)` there is the campaign label's real position this frame; this
+  part therefore needs no position interpolation of its own. (Found by reading HUD.cs's two loops,
+  after first writing it the wrong way round.)
+- If the campaign timer is turned OFF (MMF's own `cfgSpeedrunTimer`), there's nothing to anchor to,
+  so it recomputes vanilla's same `ScreenSize.y - (30f + 10f * fade)` formula and sits where the
+  second line would have been, rather than disappearing because of an unrelated vanilla HUD option.
+- New per-character setting `<char>_RainTimer_showHud` ("Show rain timer on HUD"), **default on**,
+  second row of the Rain Timer settings panel. Not greyed out by "Disable timer" -- with the timer
+  disabled the readout still shows real elapsed cycle time. The part is added for every character
+  and re-checks PrimalSlot + gimmick assignment + the checkbox every `Update`, so toggling it in
+  Remix mid-session works without a HUD rebuild.
+- `[HarmonyPatch]` argument types are pinned explicitly even though `InitSinglePlayerHud` has no
+  overloads, per the `PatchAll()` crash lesson in commit c05af62 (one ambiguous target takes down
+  the entire plugin, Remix config included -- PatchAll has no per-patch isolation).
+- Builds clean (0 warnings); **not yet tested in-game.** Test: as Rivulet on the Primal slot, a
+  second bluer line under the campaign timer should count `-1m:00s` up to `0s` during the precycle,
+  then climb; unchecking "Show rain timer on HUD" in Remix should fade it out immediately.
 
 ## Precycle Timer: head start in seconds, 100% chance, on for Rivulet (2026-11-10, later)
 
@@ -838,12 +1178,18 @@ this list is for orientation, not a substitute for reading the file.
   `CreatureKillListGimmick.cs`, `RainTimerGimmick.cs`,
   `BlizzardTimerGimmick.cs`, `PrecycleTimerGimmick.cs` — one file per gimmick (see Current
   architecture's list above and each file's own header comment). `PrimalArtificerScene.cs` and
-  `PrimalSpearmasterScene.cs` reskin those two characters' select-screen/ending portrait art for the
-  Primal slot (see `scenes/primal artificer/`, `scenes/primal spearmaster/`, and the 2026-11-14
-  section above — including the "factor these two into one table-driven reskin before adding a
-  third" note). Generated portrait art is built from `art-source/<character>/` by
+  `PrimalSpearmasterScene.cs` reskin those two characters' select-screen/ending PORTRAIT art for
+  the Primal slot (see `scenes/primal artificer/`, `scenes/primal spearmaster/`, and the
+  2026-11-14 section above — including the "factor these two into one table-driven reskin before
+  adding a third" note). **Rivulet has no custom reskin** — as of 2026-11-16 it simply shows
+  vanilla Rivulet art in full colour, because the only thing this mod ever did to that portrait
+  was black it out via `PrimalUnimplementedPortraits.cs`, and it was removed from that list when
+  it became implemented. Generated portrait art is built from `art-source/<character>/` by
   `scripts/build-<character>-scene.py`; `scenes/` holds only generated output and is deployed, while
-  `art-source/` is the hand-drawn input and is not.
+  `art-source/` is the hand-drawn input and is not. None of these touch the ending CUTSCENE: the
+  void-sea ending slideshow (`ArtificerOutro`, `Outro_Artificer1..5`) is untouched by art, and
+  `ChainsVoidSeaEnding.cs` is the one file that changes what happens during that ending (see the
+  2026-11-14 section near the top).
   `PrimalKillTracker.cs` is the global (not per-gimmick) "which creature types has this character
   ever killed" tracker both `CreatureKillListGimmick` and the Unique Kills requirement read.
 - `Gimmicks/Survivor*.cs` (CheckpointRun, CreatureTracking, CreatureVariant, DreamState,

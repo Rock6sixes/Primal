@@ -10,15 +10,16 @@ namespace Primal.Gimmicks
     /// While playing on this mod's reserved alt slot (PrimalSlot.ReservedSlot), every character
     /// shows up on the "choose your character" screen as "PRIMAL &lt;NAME&gt;" instead of their
     /// vanilla name. Gourmand, Spearmaster, Sofanthiel, Artificer and Rivulet -- the five this mod
-    /// currently has real content for -- get a written intro line. Gourmand, Sofanthiel, Artificer
-    /// and Rivulet follow that with a line listing whichever of this mod's gimmicks are currently
+    /// currently has real content for -- get a written intro line. Gourmand, Sofanthiel and
+    /// Artificer follow that with a line listing whichever of this mod's gimmicks are currently
     /// assigned to them (see GimmickAssignments and BuildDescription; Sofanthiel has no gimmick of
     /// its own as of this writing, so its description will just read "No primal traits assigned
-    /// yet"). **Spearmaster is the exception** -- as of 2026-11-14 its description is a fixed two-
-    /// line piece of writing with no traits line at all, by explicit request, so it alone does not
-    /// go through BuildDescription. Every remaining character (Survivor, Monk, Hunter, Saint,
-    /// Watcher -- added 2026-09-15) gets the same "PRIMAL X" name treatment but a plain, static
-    /// description: "Primal version not implemented". Off the alt slot, every character is
+    /// yet"). **Spearmaster and Rivulet are the exceptions** -- as of 2026-11-14 and 2026-11-16
+    /// respectively, each has a fixed two-line piece of writing with no traits line at all, by
+    /// explicit request, so neither goes through BuildDescription. Every remaining character
+    /// (Survivor, Monk, Hunter, Saint, Watcher -- added 2026-09-15) gets the same "PRIMAL X" name
+    /// treatment but a plain, static description: "Primal version not implemented". Off the alt
+    /// slot, every character is
     /// shown completely unmodified -- this only ever touches how they're *labeled* on this one
     /// screen; nothing about SlugcatStats.Name, StoryGameSession identity, or actual gameplay
     /// changes because of it (same "no faked identity" rule the gimmicks themselves follow -- see
@@ -61,8 +62,8 @@ namespace Primal.Gimmicks
     internal static class PrimalCharacterNameHook
     {
         // 2026-09-15: added for the characters with no Primal-specific writeup (Survivor, Monk,
-        // Hunter, Saint, Watcher; Rivulet left the group on 2026-11-30 when it got art and a real
-        // description) -- a plain, static description, deliberately not run through
+        // Hunter, Saint, Watcher; Rivulet left the group on 2026-11-16 when it got its own
+        // written description) -- a plain, static description, deliberately not run through
         // BuildDescription (no "Active traits" line): these characters have no gimmicks of their
         // own to report, and the request was for this exact literal text.
         private const string NotImplementedDescription = "Primal version not implemented";
@@ -138,18 +139,18 @@ namespace Primal.Gimmicks
             }
             else if (slugcatNumber == MoreSlugcatsEnums.SlugcatStatsName.Rivulet)
             {
-                // Promoted out of the "not implemented" group on 2026-11-30, when Rivulet got its
-                // own portrait art (PrimalRivuletScene) to go with the gimmicks and requirements
-                // already defaulted onto it (Precycle Timer, Rain Timer, Sleep In Every Shelter,
-                // Ending -- see CHARACTER_DESIGN_STATUS.md). Leaving the old static "not
-                // implemented" text next to finished art would have been the wrong signal.
-                // PLACEHOLDER intro line, written to match Artificer's register rather than from
-                // a request -- unlike Spearmaster's above, no specific wording was asked for, so
-                // this is the one piece here worth the user overwriting with their own.
+                // 2026-11-16, explicit request: Rivulet's own written description, replacing the
+                // "Primal version not implemented" placeholder. Like Spearmaster's, this is the
+                // literal requested text and deliberately does NOT go through BuildDescription --
+                // no "Active traits" line is appended. The request wrote the break as "LB" mid-
+                // sentence ("...are required,LBas you'll face..."), i.e. a line break after the
+                // comma, which is the same Environment.NewLine treatment every other fixed
+                // description in this file uses.
                 name = "PRIMAL RIVULET";
-                description = BuildDescription(
-                    slugcatNumber.value,
-                    "A fleet swimmer racing a sky that no longer waits. A pilgrimage that must reach every shelter before the cycles run out.");
+                description =
+                    "Breathes underwater, and moves through the world with ease. These adaptations are required,"
+                    + Environment.NewLine
+                    + "as you'll face against a world of endless floods, where time has already almost entirely faded";
             }
             else if (slugcatNumber == MoreSlugcatsEnums.SlugcatStatsName.Saint)
             {

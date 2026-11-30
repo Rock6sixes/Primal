@@ -11,9 +11,12 @@ namespace Primal.Gimmicks
     /// PrimalCharacterNameHook) also get their character-select portrait blacked out, so the
     /// "not implemented" status reads visually, not just in the description text.
     ///
-    /// This list shrinks as characters get real art: Rivulet left it on 2026-11-30 when
-    /// PrimalRivuletScene shipped. A character with custom art must NOT be listed here -- the
-    /// blackout is a per-frame GrafUpdate Postfix and would paint over the new art every frame.
+    /// **This list must stay in step with PrimalCharacterNames.cs.** A character that has a real
+    /// written description there must NOT be blacked out here, or it reads as implemented in text
+    /// and unimplemented in art. Rivulet was removed on 2026-11-16 for exactly that reason, in the
+    /// same round that gave it a description. A character with custom scene art must not be listed
+    /// here either: the blackout is a per-frame GrafUpdate Postfix and would paint over that art
+    /// every frame.
     ///
     /// **How the portrait is actually loaded.** Per reference/GameSource/Menu/SlugcatSelectMenu.cs,
     /// the select screen builds a live `InteractiveMenuScene` (a `MenuScene` subclass) for the
@@ -107,10 +110,15 @@ namespace Primal.Gimmicks
                 return true;
             }
 
-            // Rivulet is deliberately absent: it has real Primal art as of 2026-11-30
-            // (PrimalRivuletScene), so blacking its portrait out would hide that art. Removed
-            // here rather than in PrimalRivuletScene, because this patch runs on every frame of
-            // GrafUpdate and would otherwise win regardless of what the reskin loads.
+            // Rivulet (both Slugcat_Rivulet and Slugcat_Rivulet_Cell) was removed from this list
+            // on 2026-11-16, by explicit request: Primal Rivulet is implemented now (Rain Timer,
+            // Precycle Timer, Permanent Shelter Failure, Sleep In Every Shelter, and its own
+            // written description in PrimalCharacterNames.cs), so its portrait shows rather than
+            // blacked out. At the time that meant showing VANILLA Rivulet art, since blacking out
+            // was the only thing this mod did to it; as of 2026-11-30 it has a real reskin of its
+            // own (PrimalRivuletScene), which makes staying off this list doubly necessary -- the
+            // blackout is a per-frame GrafUpdate Postfix and would paint over the new art every
+            // frame regardless of what the reskin loads.
             if (ModManager.MSC
                 && (sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Saint
                     || sceneID == MoreSlugcatsEnums.MenuSceneID.Slugcat_Saint_Max))
