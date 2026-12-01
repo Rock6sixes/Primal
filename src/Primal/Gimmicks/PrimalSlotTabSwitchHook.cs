@@ -248,35 +248,10 @@ namespace Primal.Gimmicks
                 return;
             }
 
-            if (PrimalSlotSwitcher.IsAnyDialogRunning(rainWorld))
-            {
-                // Don't fight whatever's already on screen (e.g. a corrupted-save notice).
-                return;
-            }
-
-            // Which slot to switch TO is now a pure function of which slot we're currently on --
-            // see PrimalSlot.cs's header comment, MULTIPLE PRIMAL SLOTS -- so there's no separate
-            // "which real slot to return to" state to keep in sync here anymore.
-            int currentSlot = rainWorld.options.saveSlot;
-            int targetSlot;
-            bool enteringPrimal;
-            if (PrimalSlot.IsActive(rainWorld))
-            {
-                targetSlot = PrimalSlot.RealSlotFor(currentSlot);
-                enteringPrimal = false;
-            }
-            else
-            {
-                targetSlot = PrimalSlot.PrimalSlotFor(currentSlot);
-                enteringPrimal = true;
-            }
-
-            // Whichever character is showing right now -- carried through so the rebuilt menu can
-            // be pointed back at the same one instead of whatever the new slot's save data would
-            // otherwise default to. See this file's header comment, CHARACTER PRESERVATION.
-            SlugcatStats.Name characterToPreserve = PrimalSlotSwitcher.GetSelectedSlugcat(__instance);
-
-            PrimalSlotSwitcher.BeginSlideOut(rainWorld, state, __instance, targetSlot, enteringPrimal, characterToPreserve);
+            // Shared with the PRIMAL CHARACTERS button (PrimalSlotSelectButton.cs) -- the key
+            // and the button must always resolve the same target slot and preserve the same
+            // character, so neither owns that logic.
+            PrimalSlotSwitcher.TryBeginToggle(rainWorld, state, __instance);
         }
     }
 
@@ -582,6 +557,64 @@ namespace Primal.Gimmicks
         {
             float t = totalTicks > 0 ? Mathf.Clamp01((float)ticksElapsed / totalTicks) : 1f;
             return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) / 2f;
+        }
+
+        /// <summary>Toggles between the current real slot and its Primal counterpart (or back),
+        /// preserving the character on screen. The single entry point behind BOTH triggers: the
+        /// configurable key (PrimalSlotTabSwitchHook, above) and the on-screen PRIMAL CHARACTERS
+        /// button (PrimalSlotSelectButton.cs, added 2026-12-01). Factored out when the button was
+        /// added rather than duplicated into it -- the target-slot mapping and the
+        /// character-preservation step have to stay identical between the two, and a copy would
+        /// silently drift the first time either was touched.
+        ///
+        /// Returns false without doing anything if a dialog is already up; callers that care can
+        /// use that to leave their own UI feedback alone.</summary>
+        internal static bool TryBeginToggle(RainWorld rainWorld, State state, Menu.SlugcatSelectMenu menu)
+        {
+            if (rainWorld?.options == null || state == null || menu == null)
+            {
+                return false;
+            }
+
+            if (IsAnyDialogRunning(rainWorld))
+            {
+                // Don't fight whatever's already on screen (e.g. a corrupted-save notice).
+                return false;
+            }
+
+            // Which slot to switch TO is a pure function of which slot we're currently on --
+            // see PrimalSlot.cs's header comment, MULTIPLE PRIMAL SLOTS -- so there's no separate
+            // "which real slot to return to" state to keep in sync here.
+            int currentSlot = rainWorld.options.saveSlot;
+            int targetSlot;
+            bool enteringPrimal;
+            if (PrimalSlot.IsActive(rainWorld))
+            {
+                targetSlot = PrimalSlot.RealSlotFor(currentSlot);
+                enteringPrimal = false;
+            }
+            else
+            {
+                targetSlot = PrimalSlot.PrimalSlotFor(currentSlot);
+                enteringPrimal = true;
+            }
+
+            // Whichever character is showing right now -- carried through so the rebuilt menu can
+            // be pointed back at the same one instead of whatever the new slot's save data would
+            // otherwise default to. See this file's header comment, CHARACTER PRESERVATION.
+            SlugcatStats.Name characterToPreserve = GetSelectedSlugcat(menu);
+
+            BeginSlideOut(rainWorld, state, menu, targetSlot, enteringPrimal, characterToPreserve);
+            return true;
+        }
+
+        /// <summary>Whether a switch can be started right now -- false while one is already
+        /// animating or waiting on a progression load. The key-press path checks these inline
+        /// (it has to, to also STEP the animation); the button path has no such duty, so it asks
+        /// through here instead of re-reading State's fields itself.</summary>
+        internal static bool CanBeginToggle(State state)
+        {
+            return state != null && state.Phase == TransitionPhase.None && !state.Waiting;
         }
 
         /// <summary>Starts the outgoing slide (see this file's header comment, TRANSITION). If
