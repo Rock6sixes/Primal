@@ -3681,6 +3681,42 @@ namespace Primal.Gimmicks
 
         internal const string TargetRoom = "LC_highestpoint";
 
+        /// <summary>Minimum room-space Y, in units, that counts as "at the top of the spire"
+        /// (2026-12-01, explicit request: the confirmation should need "vaguely this height", not
+        /// merely being somewhere on the tall top screen).
+        ///
+        /// Derived from the room's own files rather than guessed at:
+        /// `mods/moreslugcats/world/lc-rooms/lc_highestpoint.txt` line 2 gives `100*312` tiles =
+        /// 2000 x 6240 units, and line 4 lists eight camera positions of which the topmost is
+        /// (266, 5309). A camera view is 1400 x 800 units, so the top screen spans y 5309..6109 --
+        /// 800 units tall, which is why "on the highest screen" alone is a much weaker condition
+        /// than it sounds. In the reference screenshot the player stands on the spire tip at
+        /// roughly y = 5890 (~213 units below that screen's top edge). 5750 therefore sits about
+        /// 140 units -- seven tiles -- below the tip: loose enough to be "vaguely" that height and
+        /// to tolerate the slugcat's own bob and the pole's sway, tight enough that the lower two
+        /// thirds of the top screen don't qualify. Raise it toward 5890 to demand the exact tip.
+        ///
+        /// Checked against `mainBodyChunk.pos.y`, the same position IsInHighestScreen already
+        /// feeds to Room.CameraViewingPoint, so both conditions agree on where the player is.</summary>
+        internal const float MinimumRoomY = 5750f;
+
+        /// <summary>How long every condition must hold continuously before the requirement is
+        /// reported (2026-12-01, explicit request: "for at least 3 seconds"). 40 ticks = 1 real
+        /// second -- see TimeLimitGimmick.TicksPerSecond.
+        ///
+        /// The dwell deliberately covers the WHOLE condition set, not just position: the counter
+        /// below resets the moment any single check fails. Counting only the position would let
+        /// the player stand here for three seconds and then complete the instant a mask was
+        /// grabbed, which reads as a bug rather than an achievement.</summary>
+        private const int RequiredDwellTicks = 120;
+
+        /// <summary>Consecutive ticks every condition has held, per player. Keyed weakly on the
+        /// Player instance so a death/respawn (a fresh Player) starts from zero on its own, with
+        /// no explicit reset plumbing -- the same approach TimeLimitGimmick uses for its own
+        /// once-per-player guard.</summary>
+        private static readonly ConditionalWeakTable<Player, StrongBox<int>> _dwellTicks =
+            new ConditionalWeakTable<Player, StrongBox<int>>();
+
         public override void Register()
         {
             // Nothing to subscribe to here -- detection happens every tick in
@@ -3698,21 +3734,59 @@ namespace Primal.Gimmicks
                 return;
             }
 
-            Room room = player?.room;
-            if (room?.abstractRoom?.name != TargetRoom)
+            if (player == null)
             {
                 return;
             }
 
-            if (!GimmickGate.IsActiveFor(player, RequirementID, out string characterID)
-                || characterID != MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel.value)
+            // Leaving the room (or the character/gate going inactive) has to reset the dwell
+            // too, not just a failed condition inside AllConditionsMet -- otherwise the three
+            // seconds would accumulate ACROSS visits, and two seconds at the tip, a trip away
+            // and one second back would wrongly complete it.
+            Room room = player.room;
+            if (room?.abstractRoom?.name != TargetRoom
+                || !GimmickGate.IsActiveFor(player, RequirementID, out string characterID)
+                || characterID != MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel.value
+                || !AllConditionsMet(player, room, characterID))
+            {
+                _dwellTicks.Remove(player);
+                return;
+            }
+
+            StrongBox<int> dwell = _dwellTicks.GetValue(player, _ => new StrongBox<int>(0));
+            dwell.Value++;
+            if (dwell.Value < RequiredDwellTicks)
             {
                 return;
             }
 
-            if (InvHighestPointSettings.RequireHighestSpot(characterID) && !IsInHighestScreen(player, room))
+            // Report is idempotent (RecordCompletion), so letting this run on every later tick
+            // while the player keeps standing here is harmless -- the OnSatisfied event, and
+            // therefore InvKingAnnouncement's thump and banner, still fire exactly once.
+            RequirementCompletion.Report(player, characterID, RequirementID, isLive: true);
+        }
+
+        /// <summary>Every condition except the room-name and character checks CheckPlayer has
+        /// already made: the four configurable ones, plus the height gate added 2026-12-01. Split
+        /// out of CheckPlayer so the dwell counter has a single boolean to track -- the old
+        /// early-return-per-condition shape couldn't express "all of these, continuously".</summary>
+        private static bool AllConditionsMet(Player player, Room room, string characterID)
+        {
+            if (InvHighestPointSettings.RequireHighestSpot(characterID))
             {
-                return;
+                if (!IsInHighestScreen(player, room))
+                {
+                    return false;
+                }
+
+                // Height rides with the highest-screen check rather than being its own
+                // checkbox: both answer "is the player actually at the top of the spire", and
+                // the request treated them as one condition. Unticking "highest spot" in Remix
+                // therefore drops the height requirement too, which is the intuitive reading.
+                if (player.mainBodyChunk.pos.y < MinimumRoomY)
+                {
+                    return false;
+                }
             }
 
             if (InvHighestPointSettings.RequireSlugpup(characterID))
@@ -3721,21 +3795,21 @@ namespace Primal.Gimmicks
                     creature => !creature.dead && creature.abstractCreature?.creatureTemplate?.type == MoreSlugcatsEnums.CreatureTemplateType.SlugNPC) != null;
                 if (!holdingSlugpup)
                 {
-                    return;
+                    return false;
                 }
             }
 
             if (InvHighestPointSettings.RequireMask(characterID) && !IsCarryingMask(player))
             {
-                return;
+                return false;
             }
 
             if (InvHighestPointSettings.RequireCloak(characterID) && !IsWearingCloak(player))
             {
-                return;
+                return false;
             }
 
-            RequirementCompletion.Report(player, characterID, RequirementID, isLive: true);
+            return true;
         }
 
         // True if the screen currently showing the player is one of the room's own topmost

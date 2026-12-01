@@ -145,6 +145,18 @@ namespace Primal.Gimmicks
             {
                 Plugin.Log?.LogError($"RequirementCompletionSummary.Init() threw -- the Primal-mode character-select portrait override may not reflect real completion state this session: {ex}");
             }
+
+            try
+            {
+                // Same reasoning again -- another plain RequirementCompletion.OnSatisfied
+                // subscription, this one driving the "Inv has become King" banner and its
+                // karma thump (InvKingAnnouncement.cs).
+                InvKingAnnouncement.Init();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogError($"InvKingAnnouncement.Init() threw -- the King completion banner and sound may not fire this session: {ex}");
+            }
         }
     }
 }
