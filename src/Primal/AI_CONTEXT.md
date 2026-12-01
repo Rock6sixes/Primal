@@ -106,9 +106,17 @@ column (`ColumnSidePadding = 8f` is doing its job -- see that constant's own com
 history), and the Community Challenges picker tab, the one view with enough content to fill its
 grid, looks right.
 
-## Open items (as of 2026-11-16)
+## Open items (as of 2026-12-01)
 
 Built but **not yet tested in-game**:
+- Primal characters button on the character-select screen (2026-12-01): top right, mirroring
+  BACK. See "Character-select Primal button" below.
+- King (InvHighestPointRequirement) height + dwell + on-screen confirmation (2026-12-01). See
+  "King: height gate, dwell, and the first requirement confirmation" below. **Note the requirement
+  itself was switched OFF in the live config** for its entire existence before this
+  (`Inv_Requirement_InvHighestPoint = false`, a Gotcha #9 stale value); it has since been ticked on.
+- Time Limit "per run" now reads MoreSlugcats' campaign timer (2026-12-01), so it matches the
+  on-screen speedrun timer exactly. See "Time Limit: per run means the on-screen timer" below.
 - Rain Timer HUD readout (2026-11-16): on by default, sits under the campaign timer, negative
   during a precycle. See its own section below.
 - Rivulet shelter routing: Sleep In Every Shelter requirement + Permanent Shelter Failure gimmick
@@ -140,9 +148,13 @@ Built but **not yet tested in-game**:
 
 Waiting on a user decision:
 - No design yet for Watcher (and any character missing from CHARACTER_DESIGN_STATUS.md).
-- TimeLimit game-over screen: deliberately deferred by the user.
-- Void Sea ending (Primal Artificer): investigated 2026-11-14, not yet designed or implemented --
-  see "Void Sea ending sequence (investigation only, 2026-11-14)" below for the full vanilla trace.
+- TimeLimit game-over screen: deliberately deferred by the user. As of 2026-12-01 the clock
+  itself is correct and matches the on-screen timer, but the kill is still bare -- no warning,
+  no presentation -- and with "per run" that means every respawn insta-dies with no explanation.
+- Void Sea ending (Primal Artificer): **implemented 2026-11-14**, not merely investigated -- see
+  "Chains: Primal Artificer's void-sea ending" below. Still unconfirmed on screen. (This bullet
+  used to read "not yet designed or implemented", contradicting that section; corrected
+  2026-12-01.)
 
 Older items this doc still lists as untested (from Sept. 2026 -- may since have been checked by
 the user; confirm and prune): Threat Slowdown, NoPassages, Inv roster entry, gimmick-assignment
@@ -151,6 +163,85 @@ character names.
 
 Housekeeping: the claude.ai project's copy of this file (`claude/AI_CONTEXT.md`) is an old
 snapshot; this repo copy is authoritative.
+
+## Time Limit: "per run" means the on-screen timer (2026-12-01)
+
+"Per run" had already been fixed once (2026-11-15) to stop reading `RainWorldGame.clock`. It then
+derived the run clock itself from `SaveState.totTime + deathPersistentSaveData.deathTime` plus the
+cycle in progress. Correct, but **not the number the player can see**, and the user compares the
+two: MMF's "Speedrun timer" (`MMF.cfgSpeedrunTimer`) draws a readout at the top of the screen.
+
+Both clocks are incremented *in the same method*, `StoryGameSession.TimeTick(float dt)`
+(StoryGameSession.cs:283-313), called once per frame from `RainWorldGame.RawUpdate(dt)` under one
+gate -- `!GamePaused && IsStorySession && !RainWorld.lockGameTimer`, plus MSC's `!safariMode &&
+artificerDreamNumber == -1`. Both exclude void-sea time. They still differ in two ways, and both
+make the save-state derivation read LOW:
+- `AppendTimeOnCycleEnd` commits `records[0].time / 40` as whole seconds (StoryGameSession.cs:389,
+  :395), discarding up to 0.975 s at **every cycle end**; the tracker keeps milliseconds.
+- During `hud.textPrompt.gameOverMode` TimeTick routes time into `playerGrabbedTime` rather than
+  `.time` (:295-301) while the tracker keeps counting.
+
+So `HudTimerSeconds` now reads `SpeedRunTimer.GetCampaignTimeTracker(saveStateNumber).TotalFreeTime`
+-- the exact accumulator the readout formats -- and `RunSeconds` is the fallback for when MMF is
+absent. Gated on `ModManager.MMF` alone and deliberately **not** on `cfgSpeedrunTimer`: that option
+only controls whether the HUD part is constructed (HUD.cs:342-344), while the tracker accumulates
+regardless, so hiding the readout must not change when the character dies.
+
+**Two facts worth not re-deriving.** `deltaTimer += dt * 40f` uses the REAL frame delta, so the
+per-run clock is immune to `framesPerSecond` -- the tick-rate caveat applies only to the per-cycle
+path. And the two stores are different files (the tracker lives in the progression file's MISCPROG
+block, keyed by slugcat name; totTime/deathTime live in the save state), synced exactly once, only
+while the tracker is still empty (`SlugcatSelectMenu.cs:697`). There is no later re-sync.
+
+## King: height gate, dwell, and the first requirement confirmation (2026-12-01)
+
+**A Requirement completing was silent unless it was one of the 50 Community Challenges.**
+`CommunityChallengesNotifications` is the only subscriber that shows anything live and it filters
+on `CommunityChallengesRoster.Contains(requirementID)` first, so every character-specific
+requirement -- King, Food Quest, Sleep In Every Shelter -- completed with no feedback at all. The
+only observable effect was the select-screen portrait flipping later via
+`RequirementCompletionSummary`. Worth knowing before building any future requirement: **the payoff
+is opt-in, not automatic.**
+
+King also had a weak position test. `IsInHighestScreen` only asks which camera is showing you, and
+in `LC_highestpoint` the top camera spans y 5309..6109 -- 800 units -- so it passed two thirds of
+the way down the spire. Added `MinimumRoomY = 5750f`, derived from the room's own files
+(`mods/moreslugcats/world/lc-rooms/lc_highestpoint.txt`: `100*312` tiles, camera positions on line
+4, topmost (266, 5309), a 1400x800 view; the player stands on the tip at roughly y 5890). Plus a
+3-second dwell over the whole condition set, reset on any lapse *including leaving the room* --
+counting only position would let three seconds accumulate across separate visits.
+
+`InvKingAnnouncement.cs` holds the payoff: `SoundID.HUD_Karma_Reinforce_Bump` (the thump alone --
+vanilla's karma reinforce layers Flicker/Small_Circle/Contract too) and "Inv has become King"
+fading in over 1 s at the bottom, holding 10 s, fading out. Firing once is
+`RecordCompletion`'s existing idempotency, not re-implemented.
+
+`[King]` log lines name which condition is blocking, and print the measured Y, so the 5750
+threshold can be tuned against a real reading instead of another test run.
+
+## Character-select Primal button (2026-12-01)
+
+The Primal slots were reachable only by the configurable key (Tab by default) -- invisible, with
+nothing on screen saying they existed. `PrimalSlotSelectButton.cs` adds a button reading
+"PRIMAL CHARACTERS" on a real slot and "NORMAL CHARACTERS" on a Primal one (it names the
+destination, like vanilla's BACK).
+
+Placed top right, mirroring BACK: BACK is hardcoded at `(200f, 668f)` size `(110f, 30f)` in
+SlugcatSelectMenu's constructor, so this takes the same 200px margin from the *right* edge and the
+same y. The x is computed from `options.ScreenSize.x` (minus `SafeScreenOffset.x`), not hardcoded
+-- a right-anchored element has to follow the real screen width, which is why this menu's own
+colour interface uses `1000f - (1366f - ScreenSize.x) / 2f`. BACK gets away with a bare 200 only
+because left-anchored constants are width-independent. BACK is the only vanilla element on page 0
+anywhere in the y 580-720 band, so nothing is overlapped.
+
+Hooked on the **constructor**, not AddSubObjects -- SlugcatSelectMenu builds its buttons inline in
+the constructor and has no AddSubObjects to Postfix. The menu is fully rebuilt on every slot switch
+(that rebuild *is* the switch), so the label is always right with no refresh logic.
+
+The key handler's tail became `PrimalSlotSwitcher.TryBeginToggle`, which both triggers call --
+factored out rather than copied, since the target-slot mapping and character preservation have to
+stay identical between them. Not wired into `selectedObject`/`backObject`, so it is mouse-only;
+gamepad focus order is unaddressed.
 
 ## Portrait framing fix: both Primal portraits overlapped the text (2026-11-30)
 
@@ -1074,12 +1165,23 @@ sessions, most recently 2026-11-02:
   (`--no-build`/`--no-launch` for a partial run); see Build & deploy workflow below. As of
   2026-11-14 it copies `modinfo.json` + `Primal.dll` **and** the whole `src/Primal/scenes/` tree
   (the portrait art), so scene art no longer needs a manual copy.
-- No `.NET` decompiler is installed by default; `ilspycmd` has been present as a `dotnet` global
-  tool in at least one past session (`~/.dotnet/tools/ilspycmd.exe`) — check before assuming it's
-  there. When no decompiler is available, a hand-rolled pure-Python ECMA-335 metadata/IL reader is
-  a viable fallback (parse the PE/CLI headers and `#~`/`#Strings`/`#US` streams directly) — this has
-  been built from scratch in at least one earlier session; worth writing fresh rather than hunting
-  for a scratch copy that may not have survived.
+- `ilspycmd` **is** installed at `~/.dotnet/tools/ilspycmd.exe` — re-confirmed working 2026-12-01
+  and used there to settle Gotcha #1 questions against the real assembly (see Gotcha #1's "How to
+  actually check, rather than guess"). It is a `dotnet` global tool, so it can disappear with a
+  toolchain reinstall; check before assuming. When no decompiler is available, a hand-rolled
+  pure-Python ECMA-335 metadata/IL reader is a viable fallback (parse the PE/CLI headers and
+  `#~`/`#Strings`/`#US` streams directly) — built from scratch in at least one earlier session;
+  worth writing fresh rather than hunting for a scratch copy that may not have survived.
+- **The GitHub CLI (`gh`) is NOT installed** (checked 2026-12-01; `winget` is available if it's
+  wanted). So a release cannot be created or drafted from the shell as things stand — see
+  "Packaging a release". A pre-filled `https://github.com/Rock6sixes/Primal/releases/new?tag=...`
+  URL is the no-install substitute, but note a URL cannot carry the zip: the asset still has to be
+  attached by hand.
+- The game locks `Primal.dll` while running, and **a deploy that fails for that reason is easy to
+  miss**: on 2026-12-01 a test run was spent on a build that had never been copied, because the
+  copy had failed earlier with "permission denied" and nothing re-ran it. After any deploy, verify
+  — `cmp -s src/Primal/bin/Debug/Primal.dll "<install>/plugins/Primal.dll"` — rather than assuming
+  the copy landed.
 
 ## Current architecture
 
@@ -1157,8 +1259,11 @@ this list is for orientation, not a substitute for reading the file.
 - `Gimmicks/PrimalSaveMarkers.cs` / `PrimalMenuAccess.cs` / `ThreatReader.cs` / `PrimalSettings.cs`
   — shared helpers (see Current architecture above).
 - `Gimmicks/RainWorldHooks.cs` — mod-startup wiring (see Current architecture above).
-- `Gimmicks/PrimalSlotOptionsMenuHooks.cs` / `PrimalSlotTabSwitchHook.cs` — the two ways to reach
-  the Primal slot (Options-menu button; Tab on character-select). See Current architecture above.
+- `Gimmicks/PrimalSlotOptionsMenuHooks.cs` / `PrimalSlotTabSwitchHook.cs` /
+  `PrimalSlotSelectButton.cs` — the three ways to reach the Primal slot (Options-menu button; the
+  configurable key, Tab by default, on character-select; and the top-right PRIMAL CHARACTERS
+  button added 2026-12-01). The last two share `PrimalSlotSwitcher.TryBeginToggle` so they cannot
+  diverge. See Current architecture above.
 - `Gimmicks/PrimalCharacterNames.cs` — relabels every character "PRIMAL &lt;NAME&gt;" on the
   character-select "new game" screen while on the Primal slot, with a written description for the
   4 characters with real content (Gourmand/Spearmaster/Sofanthiel/Artificer — gimmick-driven,
@@ -1181,10 +1286,11 @@ this list is for orientation, not a substitute for reading the file.
   `PrimalSpearmasterScene.cs` reskin those two characters' select-screen/ending PORTRAIT art for
   the Primal slot (see `scenes/primal artificer/`, `scenes/primal spearmaster/`, and the
   2026-11-14 section above — including the "factor these two into one table-driven reskin before
-  adding a third" note). **Rivulet has no custom reskin** — as of 2026-11-16 it simply shows
-  vanilla Rivulet art in full colour, because the only thing this mod ever did to that portrait
-  was black it out via `PrimalUnimplementedPortraits.cs`, and it was removed from that list when
-  it became implemented. Generated portrait art is built from `art-source/<character>/` by
+  adding a third" note). `PrimalRivuletScene.cs` does the same for Rivulet as of 2026-11-30
+  (art extracted from the user's .kra — see "Primal Rivulet portrait scene" above). That
+  supersedes this map's previous claim that "Rivulet has no custom reskin", which held only
+  between 2026-11-16 — when the portrait stopped being blacked out by
+  `PrimalUnimplementedPortraits.cs` and fell back to plain vanilla art — and the 11-30 reskin. Generated portrait art is built from `art-source/<character>/` by
   `scripts/build-<character>-scene.py`; `scenes/` holds only generated output and is deployed, while
   `art-source/` is the hand-drawn input and is not. None of these touch the ending CUTSCENE: the
   void-sea ending slideshow (`ArtificerOutro`, `Outro_Artificer1..5`) is untouched by art, and
@@ -1192,6 +1298,24 @@ this list is for orientation, not a substitute for reading the file.
   2026-11-14 section near the top).
   `PrimalKillTracker.cs` is the global (not per-gimmick) "which creature types has this character
   ever killed" tracker both `CreatureKillListGimmick` and the Unique Kills requirement read.
+- `Gimmicks/CommunityChallengesGimmick.cs` / `CommunityChallengeCountRequirement.cs` — the
+  cycle-end CHALLENGES button and its summary dialog, plus Survivor's "complete N of the 50"
+  requirement. Both are CONSUMERS of the Requirements layer, not owners of it (see
+  `Requirement.cs`'s header). `CommunityChallengesNotifications` in the first file is also the only
+  thing that shows a live "challenge complete" popup — and it filters to the 50-challenge roster,
+  which is why every other requirement completes silently (see `InvKingAnnouncement.cs`).
+- `Gimmicks/InvKingAnnouncement.cs` — the "Inv has become King" banner and karma thump for
+  `InvHighestPointRequirement` (2026-12-01); the first per-requirement completion feedback in the
+  mod, and the template for giving any other requirement a payoff.
+- `Gimmicks/PermanentShelterFailureGimmick.cs` — every shelter successfully slept in stays broken
+  for the rest of the save (Rivulet's default; see "Rivulet shelter routing" above).
+- `Gimmicks/PrecycleCreatureDens.cs` — keeps creatures from hiding in dens for the whole of
+  Rivulet's precycle (see "Precycle creatures vanish" above).
+- `Gimmicks/RainTimerHud.cs` / `ShelterCounter.cs` — the two custom HUD parts (rain countdown under
+  the campaign timer; `slept / total` top-right inside shelters). Together they are the working
+  reference for adding an `HUD.HudPart` here: fade handling, the `_lastAlpha`/`_alpha` +
+  `timeStacker` pair, and `SafeScreenOffset`. `ShelterCounter.cs` also holds the background
+  shelter-count job and its on-disk cache.
 - `Gimmicks/Survivor*.cs` (CheckpointRun, CreatureTracking, CreatureVariant, DreamState,
   EchoEncounter, Events, HazardDeath, MoonDelivery, Pinning, PoleMimicPredation, Predation,
   RegionMarkers, SeedCobEaten, ShelterContents, Taming, TollRoster, TollState, VanillaProgress,
@@ -1291,6 +1415,12 @@ access, that member is genuinely accessible on this game version. Used to greenl
 **Lesson:** when a live test isn't available, "does another real, working mod already do this
 exact thing directly" is a solid substitute for guessing from the publicized reference assembly's
 access flags alone.
+
+**Superseded as the first resort (2026-12-01).** This is circumstantial evidence -- "another mod
+gets away with it" -- and it only answers the question for members some other mod happens to
+touch. Reading the modifier straight off the real shipped assembly with `ilspycmd` answers it
+directly, for any member, in one command: see Gotcha #1's "How to actually check, rather than
+guess". Use that first; keep this one for when no decompiler is available.
 
 ### Gotcha #4 — a `Configurable<T>` can only ever be bound to one UIconfig element at a time
 
@@ -1429,6 +1559,35 @@ own child-tracking, is a candidate. Also: synthetic/automated clicks against thi
 been unreliable in testing (hover state updates correctly, but `OnClick` itself is intermittent) —
 a real in-person test is still the reliable way to confirm any Remix UI fix.
 
+### Gotcha #9 — changing a `Configurable<T>`'s default in source code never retroactively changes an already-saved value
+
+`owner.config.Bind(key, defaultValue, ...)` only ever writes `defaultValue` into
+`rokas.primal.txt` the FIRST time that key is ever bound. Every later `Bind` call for that same
+key reads whatever's already on disk and ignores `defaultValue` — forever, no matter how many times
+the source code's own default changes afterward.
+
+**Why this matters, concretely:** Chains' escape-timer default was fixed from 90 to 0 in code,
+rebuilt, redeployed, verified byte-identical on disk — and changed *nothing* observable in-game,
+because every character's `*_Chains_escapeTimerSeconds` key had already been written as `90`
+during earlier testing, before the fix existed. The fix was correct; it just wasn't reachable,
+because the live value was coming from disk, not the constant that got changed.
+
+**General lesson — this will happen again for ANY setting, not just this one.** Once a character
+has ever had Remix open (or this mod has ever run with that character selected, which binds every
+setting for them regardless of whether a Settings sub-view was actually opened), every one of that
+character's `Configurable<T>` keys is permanently written to `rokas.primal.txt` at whatever value
+was in effect then. Tuning a default afterward only affects a *fresh* character — fixing a value
+for a character/save that already exists requires directly editing (or clearing) their key in the
+live config file too. There's no migration mechanism in this codebase for forcing an existing saved
+value to a new default; building one (e.g. a version-stamped marker) would be a deliberate choice,
+not something that happens for free.
+
+**How this is actually caught:** log the LIVE bound value at the exact moment it's used, not just
+that something happened (`UpdateLock`'s escape-timer check now logs the real seconds value) — then
+grep `rokas.primal.txt` directly once the log shows a value the source no longer defaults to. Reach
+for this on any future "I changed the default and nothing happened" report, before re-suspecting
+the surrounding logic.
+
 ### Gotcha #10 — a portrait layer renders ~83px HIGHER than its own position in the PNG
 
 Framing new scene art by measuring a screenshot and treating those coordinates as PNG coordinates
@@ -1472,36 +1631,18 @@ that art has the same defect, so both inherited it and the user reported both po
 with the text. An in-repo asset is not a reference just because it shipped; only the game's own
 art is.
 
-### Gotcha #9 — changing a `Configurable<T>`'s default in source code never retroactively changes an already-saved value
-
-`owner.config.Bind(key, defaultValue, ...)` only ever writes `defaultValue` into
-`rokas.primal.txt` the FIRST time that key is ever bound. Every later `Bind` call for that same
-key reads whatever's already on disk and ignores `defaultValue` — forever, no matter how many times
-the source code's own default changes afterward.
-
-**Why this matters, concretely:** Chains' escape-timer default was fixed from 90 to 0 in code,
-rebuilt, redeployed, verified byte-identical on disk — and changed *nothing* observable in-game,
-because every character's `*_Chains_escapeTimerSeconds` key had already been written as `90`
-during earlier testing, before the fix existed. The fix was correct; it just wasn't reachable,
-because the live value was coming from disk, not the constant that got changed.
-
-**General lesson — this will happen again for ANY setting, not just this one.** Once a character
-has ever had Remix open (or this mod has ever run with that character selected, which binds every
-setting for them regardless of whether a Settings sub-view was actually opened), every one of that
-character's `Configurable<T>` keys is permanently written to `rokas.primal.txt` at whatever value
-was in effect then. Tuning a default afterward only affects a *fresh* character — fixing a value
-for a character/save that already exists requires directly editing (or clearing) their key in the
-live config file too. There's no migration mechanism in this codebase for forcing an existing saved
-value to a new default; building one (e.g. a version-stamped marker) would be a deliberate choice,
-not something that happens for free.
-
-**How this is actually caught:** log the LIVE bound value at the exact moment it's used, not just
-that something happened (`UpdateLock`'s escape-timer check now logs the real seconds value) — then
-grep `rokas.primal.txt` directly once the log shows a value the source no longer defaults to. Reach
-for this on any future "I changed the default and nothing happened" report, before re-suspecting
-the surrounding logic.
-
 ## Current status (as of 2026-11-02)
+
+> **Stale snapshot -- read "Open items (as of 2026-12-01)" near the top first.** This section was
+> written 2026-11-02 and has not been rewritten since; a month of work (the whole Rivulet shelter
+> routing / precycle / HUD / portrait / void-sea-ending run, and the 2026-12-01 Time Limit, King
+> and character-select-button changes) landed after it. Where the two disagree, Open items wins.
+> Kept rather than deleted because the "never confirmed in-game" inventory below is still the only
+> list of what has and hasn't actually been seen working, and that distinction is the single most
+> useful thing in this document. Two corrections known as of 2026-12-01: **TimeLimit** is no longer
+> merely "implemented, never confirmed" -- its per-run clock was wrong twice (2026-11-15,
+> 2026-12-01) and is now derived from the on-screen timer; and the Void Sea ending listed as
+> un-implemented elsewhere was in fact built 2026-11-14.
 
 **Confirmed working in-game, with real test evidence:**
 - **Chains gimmick** — core lock/unlock mechanic, the creature-arrival fix, the shortcut-type
@@ -1747,7 +1888,7 @@ and hash-verified after the game was closed.
   Survivor (or any character) — each exists and is individually assignable via Remix, but there's
   no "give Survivor all 50" default yet; not yet requested.
 
-## Unmerged work lives on worktree branches -- survey them before assuming main is current
+## Branch hygiene -- main is the single source as of 2026-12-01, but verify it still is
 
 Burned on 2026-11-30. This repo keeps real, finished work on long-lived branches under
 `.claude/worktrees/`, not on main. A session merged `worktree-primal-spearmaster-scene` (the one it
@@ -1764,7 +1905,17 @@ other three into itself. Merging that single branch brought everything in.
 
 Anything with a non-zero count is unshipped work. Check whether one of them already merges the
 others before merging them one at a time. Note also that `origin/main` can be *behind* local main
-(it was by 8 commits here), so "pull" is not the operation -- the branches are local.
+(it was by 8 commits here, and by 40 on 2026-12-01), so "pull" is not the operation -- the
+branches are local.
+
+**Resolved 2026-12-01.** Every branch, local and remote, was verified to be a strict ancestor of
+main, main was pushed (40 commits), and all of them were then deleted -- the four
+`worktree-*` branches plus `origin`'s `claude/*`, `rivulet-shelter-routing` and
+`survivor-gimmick`. `git ls-remote --heads origin` now returns exactly one ref, `main`, and no
+worktrees remain. Three dangling commits found at the same time were dropped stashes whose
+content was already in main (two older `AI_CONTEXT.md` copies and one holding only
+`bin/Debug` binaries) -- nothing was lost. So the survey above should come back empty today;
+run it anyway, because the trap is cheap to re-create and expensive to miss.
 
 The same trap in asset form: an art fix applied by hand to the game install is invisible to the
 repo, and a repo asset can be stale while the deployed one is correct. Check both.
