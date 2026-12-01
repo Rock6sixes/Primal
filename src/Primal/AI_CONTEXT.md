@@ -1790,6 +1790,40 @@ launch, in one step — override `PRIMAL_SRC_DIR`/`RAINWORLD_GAME_DIR`/`RAINWORL
 those paths ever drift), or copy `mod/plugins/Primal.dll`(+ the `bin/Debug/Primal.pdb` for
 symbol-matched stack traces) to that path by hand.
 
+## Packaging a release
+
+The release artifact is a zip whose single top-level folder is `Primal/`, laid out exactly the way
+`scripts/build-deploy-run.sh` installs it -- a player unzips it straight into
+`RainWorld_Data/StreamingAssets/mods/`. Contents, and nothing else:
+
+```
+Primal/modinfo.json
+Primal/plugins/Primal.dll
+Primal/plugins/Primal.pdb      (ships deliberately: symbol-matched stack traces in exceptionLog.txt)
+Primal/scenes/primal artificer/...    (11 png + positions.txt + positions_ims.txt)
+Primal/scenes/primal rivulet/...      (13 png + positions.txt + positions_ims.txt)
+Primal/scenes/primal spearmaster/...  (10 png + positions.txt + positions_ims.txt)
+```
+
+**The version lives in TWO places and they must agree** -- `src/Primal/Plugin.cs`'s
+`PluginInfo.Version` (what BepInEx registers and what the "loaded" log line prints) and
+`src/Primal/mod/modinfo.json`'s `"version"` (what the in-game mod list shows). Bump both, then
+REBUILD before packaging, or the shipped DLL still carries the old version.
+
+**Both `positions.txt` and `positions_ims.txt` ship** -- they are not scratch files; the scene
+loader needs them to place each art layer. Easy to mistake for build leftovers when filtering a
+scenes folder down to "just the images".
+
+**Watch for strays in `plugins/`.** The 2026-11-17 release zip shipped a
+`Primal.dll.spearmaster-backup` left behind by an earlier session, and a copy of it is still in the
+local install. Build the zip from a clean staging tree copied file-by-file from the manifest above,
+never by zipping the live install folder.
+
+Verify before shipping: archive integrity, `modinfo.json`'s version, that the zipped DLL hashes
+equal to `bin/Debug/Primal.dll`, that no name contains "backup"/".kra", and that the file list
+matches a known-good install (the only expected difference being strays the install still has).
+`dist/` is gitignored -- the zip is reproducible from source, so it is not committed.
+
 **The DLL is locked while Rain World is running** — `cp`/`Copy-Item` fails with "a file with a
 user-mapped section open". Close the game before deploying.
 

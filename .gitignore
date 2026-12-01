@@ -3,3 +3,6 @@ obj/
 
 # csproj's own post-build copy of the compiled plugin (source-of-truth is bin/, not this copy)
 src/*/mod/plugins/
+
+# Packaged release artifacts (reproducible from source -- see the release steps in AI_CONTEXT.md)
+dist/

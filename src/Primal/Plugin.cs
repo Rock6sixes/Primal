@@ -57,6 +57,6 @@ namespace Primal
     {
         public const string GUID = "rokas.primal";
         public const string Name = "Primal";
-        public const string Version = "0.1.0";
+        public const string Version = "1.0.0";
     }
 }
