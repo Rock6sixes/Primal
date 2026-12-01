@@ -3746,8 +3746,15 @@ namespace Primal.Gimmicks
             Room room = player.room;
             if (room?.abstractRoom?.name != TargetRoom
                 || !GimmickGate.IsActiveFor(player, RequirementID, out string characterID)
-                || characterID != MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel.value
-                || !AllConditionsMet(player, room, characterID))
+                || characterID != MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel.value)
+            {
+                _dwellTicks.Remove(player);
+                return;
+            }
+
+            string unmet = UnmetConditions(player, room, characterID);
+            LogUnmetIfChanged(player, unmet);
+            if (unmet != null)
             {
                 _dwellTicks.Remove(player);
                 return;
@@ -3760,6 +3767,15 @@ namespace Primal.Gimmicks
                 return;
             }
 
+            // Logged only on the exact tick the dwell completes, not every tick afterwards.
+            // Separates "the requirement fired but the banner didn't draw" from "the
+            // requirement never fired at all" -- without this the two look identical from
+            // the player's side, which is what made the first test run uninformative.
+            if (dwell.Value == RequiredDwellTicks)
+            {
+                Plugin.Log?.LogInfo("[King] dwell complete -- reporting requirement (banner + thump should follow)");
+            }
+
             // Report is idempotent (RecordCompletion), so letting this run on every later tick
             // while the player keeps standing here is harmless -- the OnSatisfied event, and
             // therefore InvKingAnnouncement's thump and banner, still fire exactly once.
@@ -3770,22 +3786,26 @@ namespace Primal.Gimmicks
         /// already made: the four configurable ones, plus the height gate added 2026-12-01. Split
         /// out of CheckPlayer so the dwell counter has a single boolean to track -- the old
         /// early-return-per-condition shape couldn't express "all of these, continuously".</summary>
-        private static bool AllConditionsMet(Player player, Room room, string characterID)
+        private static string UnmetConditions(Player player, Room room, string characterID)
         {
+            string unmet = null;
+            void Fail(string what) { unmet = unmet == null ? what : unmet + ", " + what; }
+
             if (InvHighestPointSettings.RequireHighestSpot(characterID))
             {
                 if (!IsInHighestScreen(player, room))
                 {
-                    return false;
+                    Fail("not on the highest screen");
                 }
 
                 // Height rides with the highest-screen check rather than being its own
                 // checkbox: both answer "is the player actually at the top of the spire", and
                 // the request treated them as one condition. Unticking "highest spot" in Remix
                 // therefore drops the height requirement too, which is the intuitive reading.
-                if (player.mainBodyChunk.pos.y < MinimumRoomY)
+                float y = player.mainBodyChunk.pos.y;
+                if (y < MinimumRoomY)
                 {
-                    return false;
+                    Fail($"too low (y {y:F0} < {MinimumRoomY:F0})");
                 }
             }
 
@@ -3795,22 +3815,44 @@ namespace Primal.Gimmicks
                     creature => !creature.dead && creature.abstractCreature?.creatureTemplate?.type == MoreSlugcatsEnums.CreatureTemplateType.SlugNPC) != null;
                 if (!holdingSlugpup)
                 {
-                    return false;
+                    Fail("no live slugpup carried");
                 }
             }
 
             if (InvHighestPointSettings.RequireMask(characterID) && !IsCarryingMask(player))
             {
-                return false;
+                Fail("no vulture mask");
             }
 
             if (InvHighestPointSettings.RequireCloak(characterID) && !IsWearingCloak(player))
             {
-                return false;
+                Fail("no cloak worn");
             }
 
-            return true;
+            return unmet;
         }
+
+        /// <summary>Why the banner didn't fire, logged once per change rather than per tick.
+        /// Added 2026-12-01 after a test run produced no visible result and no way to tell which
+        /// of five conditions was the blocker -- the same reasoning behind TimeLimitGimmick's own
+        /// "log the LIVE limit, not just that something happened" line. Only ever runs for Inv,
+        /// inside LC_highestpoint, with King actually enabled, so it cannot spam a normal
+        /// session.</summary>
+        private static void LogUnmetIfChanged(Player player, string unmet)
+        {
+            StrongBox<string> last = _lastLoggedUnmet.GetValue(player, _ => new StrongBox<string>("<unset>"));
+            if (last.Value == unmet)
+            {
+                return;
+            }
+            last.Value = unmet;
+            Plugin.Log?.LogInfo(unmet == null
+                ? $"[King] all conditions met -- holding for {RequiredDwellTicks} ticks"
+                : $"[King] waiting on: {unmet}");
+        }
+
+        private static readonly ConditionalWeakTable<Player, StrongBox<string>> _lastLoggedUnmet =
+            new ConditionalWeakTable<Player, StrongBox<string>>();
 
         // True if the screen currently showing the player is one of the room's own topmost
         // screens (room-space Y increases upward -- see this class's own doc comment). ">="
