@@ -1241,6 +1241,21 @@ its access modifiers prove nothing either (confirmed: it shows `public Player pl
 `PlayerGraphics`, the exact field this Gotcha proved non-public). Use it to find a *method* to
 Harmony-patch by name (unaffected), not to decide whether a *field* is safe to access directly.
 
+**How to actually check, rather than guess** (the step this Gotcha asks for but never spelled out
+— added 2026-12-01): read the modifier off the REAL shipped assembly, which is a different file
+from both `lib/PUBLIC-Assembly-CSharp.dll` and `reference/GameSource/`:
+
+```sh
+REAL="/c/Program Files (x86)/Steam/steamapps/common/Rain World/RainWorld_Data/Managed/Assembly-CSharp.dll"
+~/.dotnet/tools/ilspycmd.exe -t <Type> "$REAL"
+```
+
+Use the control case to confirm the dump is the real one before trusting it: `PlayerGraphics`
+must show `private Player player`. If it says `public`, you're reading a publicized copy — stop.
+Nested types work as `-t MoreSlugcats.SpeedRunTimer`. This is how TimeLimitGimmick's per-run
+rewrite (2026-12-01) established that the whole MSC campaign-timer surface is genuinely public and
+needed no reflection; that file's header carries the resulting verified member list.
+
 **Applies to methods too, not just fields (confirmed via Gotcha #7's own investigation):**
 `ConfigHolder.Save()` shows public in the compile-time reference but threw
 `MethodAccessException` at runtime every time it was called directly — fixed the same way, via
